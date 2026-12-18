@@ -35,9 +35,28 @@ Ce dépôt est public et ne contient que du code. Les lettres, les voix, les vid
 - L’auteur du projet peut voir les réponses. Les autres amis ne les voient pas.
 - Chacun en est informé avant d’allumer sa caméra et peut demander la suppression de ses réponses.
 
-## Technique prévue
+## Démarrer l’application
 
-Une application TypeScript, une base SQLite et Whisper pour la transcription, le tout sous Docker. Les instructions de démarrage arriveront avec la première version.
+Une application Next.js en TypeScript et une base SQLite, sous Docker. Le code est dans [`application/`](application/).
+
+```sh
+cp .env.example .env     # puis choisir ADMIN_MOT_DE_PASSE (12 caractères au moins)
+docker compose up --build
+```
+
+L’administration est sur <http://localhost:3000/admin>. Si le port 3000 est pris, `PORT_LOCAL=3100` dans `.env` en choisit un autre ; reporter ce port dans `URL_PUBLIQUE`, qui sert à fabriquer les liens des amis.
+
+Les lettres vivent dans le volume Docker `happy-new-year_donnees`, hors du dépôt. `docker compose down` les conserve ; `docker compose down --volumes` les **efface**.
+
+Pour développer sans Docker, avec Node 24 :
+
+```sh
+cp .env.example application/.env
+cd application
+npm ci
+npm run dev      # les données vont dans application/data/, ignoré par git
+npm test         # construit l’application, puis la teste par ses requêtes HTTP
+```
 
 ## Développement
 

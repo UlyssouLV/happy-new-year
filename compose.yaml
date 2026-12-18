@@ -1,0 +1,19 @@
+name: happy-new-year
+
+services:
+  application:
+    build: ./application
+    init: true
+    restart: unless-stopped
+    # Visible de cette machine seulement ; le HTTPS public passe par une entrée web placée devant.
+    ports:
+      - "127.0.0.1:${PORT_LOCAL:-3000}:3000"
+    environment:
+      ADMIN_MOT_DE_PASSE: ${ADMIN_MOT_DE_PASSE:?à renseigner dans .env, voir .env.example}
+      URL_PUBLIQUE: ${URL_PUBLIQUE:-http://localhost:3000}
+      OUVERTURE: ${OUVERTURE:-2026-12-25T11:00:00+01:00}
+    volumes:
+      - donnees:/donnees
+
+volumes:
+  donnees:

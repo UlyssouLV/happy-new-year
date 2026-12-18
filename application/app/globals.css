@@ -1,0 +1,139 @@
+/* Mise en forme d'attente : l'ambiance de la page de l'ami se choisit sur maquettes (ticket #4). */
+:root {
+  color-scheme: light;
+  --encre: #26231f;
+  --papier: #fbf8f1;
+  --trait: #d8d1c2;
+  --accent: #1b4b3a;
+  --alerte: #9c2f1f;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--papier);
+  color: var(--encre);
+  font: 1rem/1.5 system-ui, sans-serif;
+}
+
+.page-ami {
+  max-width: 38rem;
+  margin: 0 auto;
+  padding: 15vh 1.5rem 4rem;
+  font: 1.2rem/1.7 Georgia, "Times New Roman", serif;
+}
+
+.lettre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.admin {
+  max-width: 56rem;
+  margin: 0 auto;
+  padding: 1.5rem;
+}
+
+.admin header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.defilement {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 0.6rem 0.5rem;
+  border-bottom: 1px solid var(--trait);
+  text-align: left;
+}
+
+code {
+  overflow-wrap: anywhere;
+}
+
+.fiche {
+  display: grid;
+  gap: 0.8rem;
+  max-width: 24rem;
+  margin-bottom: 1.5rem;
+}
+
+label {
+  display: grid;
+  gap: 0.2rem;
+}
+
+input,
+textarea {
+  width: 100%;
+  padding: 0.6rem;
+  border: 1px solid var(--trait);
+  border-radius: 4px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+}
+
+textarea {
+  font: 1.1rem/1.6 Georgia, "Times New Roman", serif;
+}
+
+button {
+  padding: 0.6rem 1rem;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+button.discret {
+  background: transparent;
+  color: var(--accent);
+}
+
+.etat {
+  padding: 0.15rem 0.5rem;
+  border-radius: 4px;
+  background: #f1e2c4;
+  font: 0.85rem/1.5 system-ui, sans-serif;
+  white-space: nowrap;
+}
+
+.etat[data-etat="validee"] {
+  background: #d5e8dc;
+}
+
+.avertissement {
+  margin: 1rem 0;
+  padding: 0.5rem 1rem 1rem;
+  border-left: 4px solid var(--alerte);
+  background: #f8e9e4;
+}
+
+[role="alert"]:not(.avertissement) {
+  color: var(--alerte);
+}
+
+[role="alert"]:empty,
+[role="status"]:empty {
+  display: none;
+}

@@ -1,0 +1,84 @@
+import { randomBytes } from "node:crypto";
+import parsePhoneNumber from "libphonenumber-js";
+import { type Corps, Refus } from "./api";
+import { base } from "./base";
+import { config } from "./config";
+
+/** Où en est la lettre : jamais validée, validée, ou validée puis reprise après l'ouverture. */
+export type Etat = "brouillon" | "validee" | "correction";
+
+type Ligne = { id: number; prenom: string; numero: string; jeton: string; texte: string; revision: number; etat: Etat };
+
+const SELECTION = `
+  SELECT amis.*, lettres.texte, lettres.revision,
+    CASE
+      WHEN copies_validees.revision IS NULL THEN 'brouillon'
+      WHEN copies_validees.revision = lettres.revision THEN 'validee'
+      ELSE 'correction'
+    END AS etat
+  FROM amis
+  JOIN lettres ON lettres.ami_id = amis.id
+  LEFT JOIN copies_validees ON copies_validees.ami_id = amis.id`;
+
+const presenter = ({ jeton, ...ami }: Ligne) => ({
+  ...ami,
+  numeroAffiche: parsePhoneNumber(ami.numero)?.formatInternational() ?? ami.numero,
+  lien: `${config().urlPublique}/l/${jeton}`,
+});
+
+export type Ami = ReturnType<typeof presenter>;
+
+export function listerAmis(): Ami[] {
+  return (base().prepare(`${SELECTION} ORDER BY amis.id`).all() as Ligne[]).map(presenter);
+}
+
+export function trouverAmi(id: number): Ami | undefined {
+  const ligne = base().prepare(`${SELECTION} WHERE amis.id = ?`).get(id) as Ligne | undefined;
+  return ligne && presenter(ligne);
+}
+
+export function exigerAmi(id: number): Ami {
+  const ami = trouverAmi(id);
+  if (!ami) throw new Refus(404, "inconnu", "Cet ami n’est plus dans la liste.");
+  return ami;
+}
+
+function verifierFiche(corps: Corps) {
+  const prenom = String(corps.prenom ?? "").trim();
+  if (!prenom) throw new Refus(422, "prenom", "Il manque le prénom.");
+  const numero = parsePhoneNumber(String(corps.numero ?? "").trim(), { defaultCountry: "FR", extract: false });
+  if (!numero?.isValid() || numero.ext) {
+    throw new Refus(
+      422,
+      "numero",
+      "Ce numéro de téléphone n’est pas valide. Écris-le comme 06 12 34 56 78, ou avec l’indicatif du pays : +32 …",
+    );
+  }
+  return { prenom, numero: numero.number as string };
+}
+
+export function ajouterAmi(corps: Corps): Ami {
+  const { prenom, numero } = verifierFiche(corps);
+  const jeton = randomBytes(32).toString("base64url");
+  const id = base().transaction(() => {
+    const { lastInsertRowid } = base()
+      .prepare("INSERT INTO amis (prenom, numero, jeton) VALUES (?, ?, ?)")
+      .run(prenom, numero, jeton);
+    base().prepare("INSERT INTO lettres (ami_id) VALUES (?)").run(lastInsertRowid);
+    return Number(lastInsertRowid);
+  })();
+  return exigerAmi(id);
+}
+
+export function modifierAmi(id: number, corps: Corps): Ami {
+  exigerAmi(id);
+  const { prenom, numero } = verifierFiche(corps);
+  base().prepare("UPDATE amis SET prenom = ?, numero = ? WHERE id = ?").run(prenom, numero, id);
+  return exigerAmi(id);
+}
+
+/** Retire l'ami, sa lettre et sa copie validée. Son lien ne mène plus nulle part. */
+export function retirerAmi(id: number) {
+  exigerAmi(id);
+  base().prepare("DELETE FROM amis WHERE id = ?").run(id);
+}
