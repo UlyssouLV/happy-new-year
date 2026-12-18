@@ -12,7 +12,7 @@
 
 **N° prévu.** **0.1.0**
 
-**Objectif.** Le 25 décembre 2026 à 11 h, chaque ami reçoit sur WhatsApp un lien personnel vers une lettre écrite pour lui. Il touche « Ouvrir ma lettre » : le texte s’écrit au rythme de la vraie voix de l’auteur, et des images apparaissent sur les mots choisis. L’administrateur gère ses amis, écrit chaque lettre, y ajoute sa voix, place les images, regarde l’aperçu, puis valide et programme l’envoi. L’application est en ligne et essayée sur de vrais téléphones le 23 décembre.
+**Objectif.** Le 25 décembre 2026 à 11 h, chaque ami reçoit sur WhatsApp un lien personnel vers une lettre écrite pour lui. Il touche « Ouvrir ma lettre » : le texte s’écrit au rythme de la voix clonée de l’auteur, et des images apparaissent sur les mots choisis. L’administrateur gère ses amis, écrit chaque lettre, génère la voix, place les images, regarde l’aperçu, puis valide et programme l’envoi. L’application est en ligne et essayée sur de vrais téléphones le 23 décembre.
 
 **Bloquée par.** Aucune.
 
