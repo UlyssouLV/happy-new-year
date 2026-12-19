@@ -53,6 +53,17 @@ const MIGRATIONS = [
     validee_le TEXT NOT NULL
   );
   `,
+  `
+  -- Les images de travail. \`position\` est celle du mot dans le texte ; vide, le mot a disparu et \`mot\` dit lequel.
+  CREATE TABLE images (
+    fichier TEXT PRIMARY KEY,
+    ami_id INTEGER NOT NULL REFERENCES amis(id) ON DELETE CASCADE,
+    position INTEGER,
+    mot TEXT NOT NULL
+  );
+  CREATE INDEX images_par_ami ON images (ami_id);
+  ALTER TABLE copies_validees ADD COLUMN images TEXT NOT NULL DEFAULT '[]';
+  `,
 ];
 
 function ouvrir() {

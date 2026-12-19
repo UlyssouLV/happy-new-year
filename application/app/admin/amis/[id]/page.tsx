@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { EditeurLettre } from "@/composants/editeur-lettre";
 import { FicheAmi, RetraitAmi } from "@/composants/fiche-ami";
 import { trouverAmi } from "@/lib/amis";
+import { resume } from "@/lib/lettres";
 import { exigerAdministrateur } from "@/lib/session";
 
 export default async function PageFiche({ params }: PageProps<"/admin/amis/[id]">) {
@@ -17,7 +18,7 @@ export default async function PageFiche({ params }: PageProps<"/admin/amis/[id]"
       <p>
         Lien personnel : <code>{ami.lien}</code>
       </p>
-      <EditeurLettre ami={ami} />
+      <EditeurLettre ami={{ ...ami, ...resume(ami.id) }} />
       <h2>La fiche</h2>
       <FicheAmi ami={ami} />
       <RetraitAmi id={ami.id} prenom={ami.prenom} />

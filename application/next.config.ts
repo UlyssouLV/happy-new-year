@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 
 const config: NextConfig = {
   poweredByHeader: false,
+  // Le décodeur HEIC charge son propre WebAssembly : il reste hors du paquet construit.
+  serverExternalPackages: ["heic-decode", "libheif-js"],
   turbopack: { root: import.meta.dirname },
   async headers() {
     return [

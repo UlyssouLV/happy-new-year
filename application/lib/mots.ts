@@ -1,6 +1,10 @@
 /** Un mot du texte, entre deux blancs, et le moment où la voix le dit (en secondes). `position` est son rang dans le texte. */
 export type Mot = { texte: string; position: number; debut: number; fin: number };
 
+/** Les mots d'un texte : ce que deux blancs séparent, ponctuation comprise. */
+export const motsDuTexte = (texte: string) =>
+  [...texte.matchAll(/\S+/g)].map((mot) => ({ texte: mot[0], position: mot.index }));
+
 /** Un caractère prononcé. */
 export type Prononce = { caractere: string; debut: number; fin: number };
 
@@ -49,8 +53,7 @@ export function heuresDesMots(texte: string, prononces: Prononce[]): Mot[] | nul
   if (heures.size === 0 || reconnues.length < lettres.length * PART_RECONNUE) return null;
 
   let precedent = 0;
-  return [...texte.matchAll(/\S+/g)].map(([mot], rang, tous) => {
-    const position = tous[rang].index;
+  return motsDuTexte(texte).map(({ texte: mot, position }) => {
     let debut: number | undefined;
     let fin = precedent;
     for (let i = position; i < position + mot.length; i++) {

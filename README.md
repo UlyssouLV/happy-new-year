@@ -48,6 +48,8 @@ L’administration est sur <http://localhost:3000/admin>. Si le port 3000 est pr
 
 Les lettres vivent dans le volume Docker `happy-new-year_donnees`, hors du dépôt. `docker compose down` les conserve ; `docker compose down --volumes` les **efface**.
 
+Les photos ancrées sur les mots (JPEG, PNG, WebP ou HEIC, 40 Mo au plus) sont réduites et gardées dans ce même volume, sans leurs métadonnées ni leur lieu de prise de vue.
+
 Pour générer la voix, renseigner `ELEVENLABS_CLE` et `ELEVENLABS_VOIX` dans `.env`. Avant de changer de modèle (`ELEVENLABS_MODELE`), vérifier qu’il lit bien une lettre ; l’essai consomme des crédits et dépose les sons à écouter dans le dossier indiqué :
 
 ```sh

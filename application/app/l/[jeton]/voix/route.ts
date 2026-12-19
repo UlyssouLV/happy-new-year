@@ -1,4 +1,4 @@
-import { servirVoix } from "@/lib/fichiers-voix";
+import { servirVoix } from "@/lib/fichiers";
 import { recevoirLettre } from "@/lib/lettres";
 
 /** La voix de la copie validée. Avant l'heure, la réponse est celle d'un lien faux. */

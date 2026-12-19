@@ -3,7 +3,7 @@ import parsePhoneNumber from "libphonenumber-js";
 import { type Corps, Refus } from "./api";
 import { base } from "./base";
 import { config } from "./config";
-import { effacerVoixInutiles } from "./fichiers-voix";
+import { effacerFichiersInutiles } from "./fichiers";
 
 /** Où en est la lettre : jamais validée, validée, ou validée puis reprise après l'ouverture. */
 export type Etat = "brouillon" | "validee" | "correction";
@@ -98,9 +98,9 @@ export function modifierAmi(id: number, corps: Corps): Ami {
   return exigerAmi(id);
 }
 
-/** Retire l'ami, sa lettre, sa voix et sa copie validée. Son lien ne mène plus nulle part. */
+/** Retire l'ami, sa lettre, sa voix, ses images et sa copie validée. Son lien ne mène plus nulle part. */
 export function retirerAmi(id: number) {
   exigerAmi(id);
   base().prepare("DELETE FROM amis WHERE id = ?").run(id);
-  effacerVoixInutiles();
+  effacerFichiersInutiles();
 }

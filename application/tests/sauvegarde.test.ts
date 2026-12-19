@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { APRES_OUVERTURE, Application, AVANT_OUVERTURE } from "./application";
+import { photo } from "./photos";
 
 let app: Application;
 let sauvegardes: string;
@@ -39,12 +40,19 @@ async function ecrire(texte: string) {
   const { id, lien } = await ajout.json();
   await admin.envoyer("PUT", `/api/admin/amis/${id}/lettre`, { texte, revision: 0 });
   await admin.envoyer("POST", `/api/admin/amis/${id}/voix`, { revision: 1 });
-  await admin.envoyer("POST", `/api/admin/amis/${id}/lettre/validation`, { revision: 2 });
-  return new URL(lien).pathname;
+  const depot = await admin.requete(`/api/admin/amis/${id}/images?position=0&revision=2`, {
+    method: "POST",
+    headers: { "content-type": "application/octet-stream" },
+    body: new Uint8Array(await photo("jpeg")),
+  });
+  const { images } = await depot.json();
+  await admin.envoyer("POST", `/api/admin/amis/${id}/lettre/validation`, { revision: 3 });
+  const { pathname } = new URL(lien);
+  return { chemin: pathname, image: `${pathname}/images/${images[0].fichier}` };
 }
 
 test("une sauvegarde faite pendant que l'application tourne se restaure à part, lettre et fichiers compris", async () => {
-  const chemin = await ecrire("Chère Camille, l’été à Sète.");
+  const { chemin, image } = await ecrire("Chère Camille, l’été à Sète.");
 
   sauvegarder();
   const [nom, ...autres] = readdirSync(sauvegardes);
@@ -55,6 +63,7 @@ test("une sauvegarde faite pendant que l'application tourne se restaure à part,
     expect((await restauree.visiteur().page(chemin)).html).toContain("Chère Camille, l’été à Sète.");
     const voix = await restauree.visiteur().requete(`${chemin}/voix`);
     expect(await voix.text()).toBe("son de : Chère Camille, l’été à Sète.");
+    expect((await restauree.visiteur().requete(image)).status).toBe(200);
   } finally {
     await restauree.nettoyer();
   }

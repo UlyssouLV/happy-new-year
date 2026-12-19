@@ -32,16 +32,33 @@ export async function lireCorps(requete: Request): Promise<Corps> {
   return corps as Corps;
 }
 
-type Contexte = { params: Promise<{ id?: string } | undefined> };
+/** Une photo d'iPhone pèse quelques mégaoctets ; au-delà de cette limite, ce n'en est sans doute pas une. */
+const POIDS_MAXIMAL = 40 * 1024 * 1024;
+
+/** Lit un fichier déposé. Son type est imposé pour la même raison que celui du JSON. */
+async function lireFichier(requete: Request): Promise<Buffer> {
+  if (requete.headers.get("content-type") !== "application/octet-stream") {
+    throw new Refus(415, "format", "Cette requête doit porter un fichier.");
+  }
+  const tropLourd = new Refus(413, "poids", "Ce fichier est trop lourd : 40 Mo au plus.");
+  if (Number(requete.headers.get("content-length")) > POIDS_MAXIMAL) throw tropLourd;
+  const contenu = Buffer.from(await requete.arrayBuffer());
+  if (contenu.length > POIDS_MAXIMAL) throw tropLourd;
+  return contenu;
+}
+
+/** `fichier` est l'image visée par l'adresse, quand il y en a une. */
+type Contexte = { params: Promise<{ id?: string; fichier?: string } | undefined> };
 
 /** Exige la session, puis transforme un refus en réponse. `id` est l'ami visé par l'adresse. */
-function avecSession(traiter: (requete: Request, id: number) => Promise<Response>) {
+function avecSession(traiter: (requete: Request, id: number, fichier: string) => Promise<Response>) {
   return async (requete: Request, contexte: Contexte): Promise<Response> => {
     try {
       if (!(await estAdministrateur())) {
         throw new Refus(401, "session", "Ta session a expiré. Reconnecte-toi dans un autre onglet, puis réessaie.");
       }
-      return await traiter(requete, Number((await contexte.params)?.id));
+      const { id, fichier = "" } = (await contexte.params) ?? {};
+      return await traiter(requete, Number(id), fichier);
     } catch (erreur) {
       if (erreur instanceof Refus) return erreur.reponse;
       throw erreur;
@@ -50,9 +67,19 @@ function avecSession(traiter: (requete: Request, id: number) => Promise<Response
 }
 
 /** Enveloppe de toute requête d'administration qui agit : session, corps JSON et refus. */
-export const requeteAdministrateur = (traiter: (corps: Corps, id: number) => unknown) =>
-  avecSession(async (requete, id) => Response.json((await traiter(await lireCorps(requete), id)) ?? {}));
+export const requeteAdministrateur = (traiter: (corps: Corps, id: number, fichier: string) => unknown) =>
+  avecSession(async (requete, id, fichier) =>
+    Response.json((await traiter(await lireCorps(requete), id, fichier)) ?? {}),
+  );
+
+/** Enveloppe d'un dépôt de fichier : le reste de la demande est dans l'adresse. */
+export const depotAdministrateur = (
+  traiter: (contenu: Buffer, parametres: URLSearchParams, id: number) => Promise<unknown>,
+) =>
+  avecSession(async (requete, id) =>
+    Response.json(await traiter(await lireFichier(requete), new URL(requete.url).searchParams, id)),
+  );
 
 /** Enveloppe d'un fichier servi à l'administrateur. */
-export const fichierAdministrateur = (servir: (requete: Request, id: number) => Response) =>
-  avecSession(async (requete, id) => servir(requete, id));
+export const fichierAdministrateur = (servir: (requete: Request, id: number, fichier: string) => Response) =>
+  avecSession(async (requete, id, fichier) => servir(requete, id, fichier));

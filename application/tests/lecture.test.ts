@@ -2,6 +2,7 @@ import { type Browser, type BrowserContextOptions, chromium, type Page, webkit }
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "vitest";
 import { Application, AVANT_OUVERTURE, MOT_DE_PASSE, OUVERTURE, type Visiteur } from "./application";
 import { sonMuet, voixInventee } from "./elevenlabs";
+import { HEIC, photo } from "./photos";
 
 // La voix inventée dit un caractère par dixième de seconde : cette lettre dure une dizaine de secondes.
 const TEXTE = "Chère Camille,\n\nCette année, nous avons ri sous la pluie de Sète.\nÀ très vite, et « joyeux Noël » ! 🎄";
@@ -330,4 +331,183 @@ test("« réduire les animations » retire la neige et les fondus", async () => 
   };
   expect(await animations("no-preference")).toEqual({ neige: true, fondu: true });
   expect(await animations("reduce")).toEqual({ neige: false, fondu: false });
+});
+
+/** Ancre une image sur chaque mot cité, dans l'ordre du texte. Chacune a sa largeur, qui la reconnaît à l'écran. */
+async function ancrer(...mots: string[]) {
+  let revision = 2;
+  let images: { fichier: string }[] = [];
+  for (const [rang, mot] of mots.entries()) {
+    const reponse = await admin.requete(
+      `/api/admin/amis/${ami.id}/images?position=${TEXTE.indexOf(mot)}&revision=${revision}`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/octet-stream" },
+        body: new Uint8Array(await photo("jpeg", { largeur: 300 + 100 * rang })),
+      },
+    );
+    expect(reponse.status).toBe(200);
+    ({ revision, images } = await reponse.json());
+  }
+  await admin.envoyer("POST", `/api/admin/amis/${ami.id}/lettre/validation`, { revision });
+  return images.map(({ fichier }, rang) => ({ fichier, largeur: 300 + 100 * rang }));
+}
+
+/** La largeur de l'image au premier plan de la fenêtre, une fois son fondu fini. `null` : la vue sur la nuit. */
+const imageVue = (page: Page) =>
+  page.evaluate(async () => {
+    const cadre = document.querySelector(".vitre")!.getBoundingClientRect();
+    const transitions = document.getAnimations().filter((a) => a instanceof CSSTransition);
+    await Promise.all(transitions.map((a) => a.finished.catch(() => {})));
+    const vue = document.elementsFromPoint(cadre.x + cadre.width / 2, cadre.y + cadre.height / 2);
+    const image = vue.find((e) => e instanceof HTMLImageElement && getComputedStyle(e).opacity === "1");
+    return image instanceof HTMLImageElement && image.naturalWidth > 0 ? image.naturalWidth : null;
+  });
+
+test("chaque image apparaît à l'instant de son mot, reste jusqu'à la suivante, et suit un retour en arrière", async () => {
+  const [{ largeur: ri }, { largeur: sete }] = await ancrer("ri", "Sète");
+  const page = await ouvrirLien();
+  await bouton(page, "Ouvrir ma lettre").click();
+  await bouton(page, "Mettre en pause").click();
+
+  const instantDe = (mot: string) => TEXTE.indexOf(mot) / 10;
+  for (const [instant, attendue] of [
+    [instantDe("ri") - 0.1, null],
+    [instantDe("ri") + 0.05, ri],
+    [instantDe("Sète") - 0.1, ri],
+    [instantDe("Sète") + 0.05, sete],
+    [instantDe("Noël"), sete],
+    [instantDe("ri") + 0.05, ri], // en arrière
+    [1, null],
+  ] as const) {
+    await placer(page, instant);
+    expect(await imageVue(page), `à ${instant} s`).toBe(attendue);
+  }
+
+  await placer(page, instantDe("ri") - 0.5);
+  await bouton(page, "Reprendre").click();
+  await attendreInstant(page, instantDe("ri") + 0.1);
+  expect(await imageVue(page)).toBe(ri);
+});
+
+test("les images arrivent avant la lecture, puis se passent du réseau jusqu'au texte complet", async () => {
+  const images = await ancrer("ri", "Sète");
+  let livrer = () => {};
+  const livraison = new Promise<void>((resolve) => (livrer = resolve));
+  const page = await ouvrirLien(TELEPHONE, (page) =>
+    page.route(`**/images/${images[1].fichier}`, async (route) => {
+      await livraison;
+      await route.continue();
+    }),
+  );
+  await bouton(page, "Ouvrir ma lettre").click();
+  await page.getByText("Ta lettre se prépare").waitFor();
+  livrer();
+  await bouton(page, "Mettre en pause").or(bouton(page, "Ouvrir ma lettre")).waitFor();
+  if (await bouton(page, "Ouvrir ma lettre").isVisible()) await bouton(page, "Ouvrir ma lettre").click();
+  await bouton(page, "Mettre en pause").click();
+
+  await page.context().setOffline(true);
+  await placer(page, TEXTE.indexOf("Sète") / 10 + 0.05);
+  expect(await imageVue(page)).toBe(images[1].largeur);
+
+  await bouton(page, "Reprendre").click();
+  await placer(page, TEXTE.length / 10 - 0.3);
+  await bouton(page, "Revoir depuis le début").waitFor();
+  await page.waitForTimeout(200);
+  const completes = await page.locator("article img").evaluateAll((images) =>
+    (images as HTMLImageElement[]).map(({ naturalWidth }) => naturalWidth),
+  );
+  expect(completes).toEqual(images.map(({ largeur }) => largeur));
+  expect(await texteComplet(page)).toEqual(MOTS.map(({ texte }) => texte));
+});
+
+test("une image qui n'arrive pas n'empêche pas d'écouter la lettre", async () => {
+  await ancrer("ri");
+  const page = await ouvrirLien(TELEPHONE, (page) => page.route("**/images/*", (route) => route.abort()));
+  await bouton(page, "Ouvrir ma lettre").click();
+  await attendreInstant(page, 1);
+  await placer(page, TEXTE.indexOf("ri") / 10 + 0.05);
+  expect(await imageVue(page)).toBe(null);
+  await verifierCalage(page);
+});
+
+test("« réduire les animations » montre l'image sans zoom ni fondu", async () => {
+  const [{ largeur: ri }] = await ancrer("ri");
+  const apparition = async (reducedMotion: "reduce" | "no-preference") => {
+    const page = await ouvrirLien({ ...TELEPHONE, reducedMotion });
+    await bouton(page, "Ouvrir ma lettre").click();
+    await bouton(page, "Mettre en pause").click();
+    const image = page.locator(".vitre img");
+    const zoomAvant = await image.evaluate((e) => new DOMMatrix(getComputedStyle(e).transform).a);
+    const fondu = await page.evaluate(async (instant) => {
+      const audio = document.querySelector("audio")!;
+      const proprietes = new Set<string>();
+      document.addEventListener("transitionrun", (e) => e.target instanceof HTMLImageElement && proprietes.add(e.propertyName));
+      audio.currentTime = instant;
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      return [...proprietes].sort();
+    }, TEXTE.indexOf("ri") / 10 + 0.05);
+    expect(await imageVue(page)).toBe(ri);
+    return { zoom: zoomAvant !== 1, fondu };
+  };
+  expect(await apparition("no-preference")).toEqual({ zoom: true, fondu: ["opacity", "transform"] });
+  expect(await apparition("reduce")).toEqual({ zoom: false, fondu: [] });
+});
+
+test("sur un téléphone couché, l'image reste visible à côté du texte", async () => {
+  const [{ largeur: ri }] = await ancrer("ri");
+  const page = await ouvrirLien({ viewport: { width: 568, height: 320 } });
+  await bouton(page, "Ouvrir ma lettre").click();
+  await bouton(page, "Mettre en pause").click();
+  await placer(page, TEXTE.indexOf("ri") / 10 + 0.05);
+  expect(await imageVue(page)).toBe(ri);
+  for (const cadre of [await page.locator(".vitre").boundingBox(), await page.getByRole("article").boundingBox()]) {
+    expect(cadre!.width).toBeGreaterThan(150);
+    expect(cadre!.height).toBeGreaterThan(150);
+    expect(cadre!.y + cadre!.height).toBeLessThanOrEqual(320);
+  }
+});
+
+test("l'administrateur touche un mot pour y ancrer une photo, puis la déplace, la remplace et la retire", async () => {
+  const page = await (await ouvrirContexte(TELEPHONE)).newPage();
+  page.setDefaultTimeout(10_000);
+  await page.goto(`${app.url}/admin/connexion`);
+  await page.getByLabel("Mot de passe").fill(MOT_DE_PASSE);
+  await bouton(page, "Se connecter").click();
+  await page.waitForURL("**/admin");
+  await page.goto(`${app.url}/admin/amis/${ami.id}`);
+  const illustres = () => page.locator(".mots button[data-image]").allInnerTexts();
+
+  await bouton(page, "Sète.").click();
+  await page.getByLabel("Choisir une photo").setInputFiles({ name: "IMG_0001.HEIC", mimeType: "", buffer: HEIC });
+  await page.getByText("Image ancrée").waitFor();
+  expect(await illustres()).toEqual(["Sète."]);
+  const vignette = page.locator(".outils img");
+  const premiere = await vignette.getAttribute("src");
+
+  await page.getByLabel("Remplacer").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("?") });
+  await page.getByText("JPEG, PNG, WebP ou HEIC").waitFor();
+  await page.getByLabel("Remplacer").setInputFiles({ name: "a.png", mimeType: "image/png", buffer: await photo("png") });
+  await expect.poll(() => vignette.getAttribute("src")).not.toBe(premiere);
+
+  await bouton(page, "Déplacer").click();
+  await bouton(page, "pluie").click();
+  await page.getByText("Image déplacée").waitFor();
+  expect(await illustres()).toEqual(["pluie"]);
+
+  // Le mot disparaît : l'avertissement propose de replacer l'image.
+  await page.getByLabel("Texte de la lettre").fill("Nous avons ri à Sète.");
+  await bouton(page, "Enregistrer").click();
+  await page.getByText("a perdu son mot").waitFor();
+  await bouton(page, "Replacer").click();
+  await bouton(page, "Sète.").click();
+  await page.getByText("Image déplacée").waitFor();
+  expect(await illustres()).toEqual(["Sète."]);
+  expect(await page.getByText("a perdu son mot").count()).toBe(0);
+
+  await bouton(page, "Sète.").click();
+  await bouton(page, "Retirer l’image").click();
+  await page.getByText("Image retirée").waitFor();
+  expect(await illustres()).toEqual([]);
 });

@@ -3,14 +3,19 @@
 import { useRouter } from "next/navigation";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { LettreLue as Lettre } from "@/lib/lettres";
-import { PageAmi, TITRE } from "./page-ami";
+import { PageAmi, Photo, TITRE } from "./page-ami";
 
 type Moment = "accueil" | "preparation" | "lecture" | "fin";
 /** Le son arrive en entier avant de jouer : une connexion lente fait attendre, elle ne hache pas la voix. */
 type Son = { etat: "en-route" } | { etat: "pret"; adresse: string } | { etat: "echec" };
 
-/** La lettre que l'on écoute. `voix` est l'adresse du son ; l'ami et l'aperçu ne diffèrent que par elle. */
-export function LettreLue({ lettre, voix }: { lettre: Lettre; voix: string }) {
+type ImageLue = { fichier: string; position: number; source: string };
+
+/** Passé ce délai, la voix n'attend plus les images : elles apparaîtront si elles arrivent. */
+const PATIENCE_IMAGES = 30_000;
+
+/** La lettre que l'on écoute. Le son et les images sont sous `adresse` ; l'ami et l'aperçu ne diffèrent que par elle. */
+export function LettreLue({ lettre, adresse }: { lettre: Lettre; adresse: string }) {
   const router = useRouter();
   const audio = useRef<HTMLAudioElement>(null);
   const [moment, setMoment] = useState<Moment>("accueil");
@@ -18,25 +23,29 @@ export function LettreLue({ lettre, voix }: { lettre: Lettre; voix: string }) {
   const [dits, setDits] = useState(0);
   const [essai, setEssai] = useState(0);
   const [son, setSon] = useState<Son>({ etat: "en-route" });
-  const source = `${voix}?fichier=${lettre.fichierVoix}`;
+  const source = `${adresse}/voix?fichier=${lettre.fichierVoix}`;
+  const { pretes, locales } = useImagesChargees(lettre.images.map(({ fichier }) => `${adresse}/images/${fichier}`));
+  const images: ImageLue[] = lettre.images.map(({ fichier, position }) => {
+    const distante = `${adresse}/images/${fichier}`;
+    return { fichier, position, source: locales[distante] ?? distante }; // absente, elle se redemande à l'affichage
+  });
+  const pret = son.etat === "pret" && pretes;
 
   useEffect(() => {
     const abandon = new AbortController();
-    let adresse: string | undefined;
+    let local: string | undefined;
     setSon({ etat: "en-route" });
     (async () => {
-      const reponse = await fetch(source, { signal: abandon.signal });
-      if (!reponse.ok) throw new Error(`Voix : ${reponse.status}`);
-      const contenu = await reponse.blob();
-      if (abandon.signal.aborted) return;
-      adresse = URL.createObjectURL(contenu);
+      const adresse = await telecharger(source, abandon.signal);
+      if (abandon.signal.aborted) return URL.revokeObjectURL(adresse);
+      local = adresse;
       setSon({ etat: "pret", adresse });
     })().catch(() => {
       if (!abandon.signal.aborted) setSon({ etat: "echec" });
     });
     return () => {
       abandon.abort();
-      if (adresse) URL.revokeObjectURL(adresse);
+      if (local) URL.revokeObjectURL(local);
     };
   }, [source, essai]);
 
@@ -67,12 +76,12 @@ export function LettreLue({ lettre, voix }: { lettre: Lettre; voix: string }) {
   }, []);
 
   useEffect(() => {
-    if (moment === "preparation" && son.etat === "pret") jouer();
-  }, [moment, son, jouer]);
+    if (moment === "preparation" && pret) jouer();
+  }, [moment, pret, jouer]);
 
   function commencer() {
     setMoment("preparation");
-    if (son.etat === "pret") {
+    if (pret) {
       audio.current!.currentTime = 0;
       jouer(); // dans le toucher même : Safari l'exige
     } else if (son.etat === "echec") {
@@ -81,8 +90,15 @@ export function LettreLue({ lettre, voix }: { lettre: Lettre; voix: string }) {
     }
   }
 
+  // Comme le texte, l'image ne dépend que de la position de la voix : la dernière dont le mot est dit.
+  const dernierDit = lettre.mots[dits - 1]?.position ?? -1;
+  const montree = images.filter(({ position }) => position <= dernierDit).at(-1)?.fichier;
+
   return (
-    <PageAmi moment={moment === "lecture" || moment === "fin" ? moment : undefined}>
+    <PageAmi
+      moment={moment === "lecture" || moment === "fin" ? moment : undefined}
+      vue={moment === "lecture" ? { images, montree } : undefined}
+    >
       <audio
         ref={audio}
         src={son.etat === "pret" ? son.adresse : undefined}
@@ -153,7 +169,7 @@ export function LettreLue({ lettre, voix }: { lettre: Lettre; voix: string }) {
 
       {moment === "fin" && (
         <>
-          <article>{lettre.texte}</article>
+          <TexteComplet texte={lettre.texte} images={images} />
           <div className="gestes">
             <button type="button" onClick={commencer}>
               {dits > 0 ? "Revoir depuis le début" : "Écouter la lettre"}
@@ -193,6 +209,64 @@ function Ecriture({ lettre: { texte, mots }, dits }: { lettre: Lettre; dits: num
       ))}
     </article>
   );
+}
+
+/** La lettre entière. Chaque image suit la ligne de son mot, pour ne pas couper une phrase. */
+function TexteComplet({ texte, images }: { texte: string; images: ImageLue[] }) {
+  const finDeLigne = (position: number) => {
+    const fin = texte.indexOf("\n", position);
+    return fin < 0 ? texte.length : fin + 1;
+  };
+  return (
+    <article>
+      {images.map(({ fichier, source, position }, rang) => (
+        <Fragment key={fichier}>
+          {texte.slice(rang ? finDeLigne(images[rang - 1].position) : 0, finDeLigne(position))}
+          <Photo source={source} />
+        </Fragment>
+      ))}
+      {texte.slice(images.length ? finDeLigne(images.at(-1)!.position) : 0)}
+    </article>
+  );
+}
+
+/** Télécharge un fichier en entier et rend son adresse locale : le réseau ne sert plus ensuite. */
+async function telecharger(adresse: string, abandon: AbortSignal): Promise<string> {
+  const reponse = await fetch(adresse, { signal: abandon });
+  if (!reponse.ok) throw new Error(`${adresse} : ${reponse.status}`);
+  return URL.createObjectURL(await reponse.blob());
+}
+
+/** Charge et décode les images d'avance. `pretes` : elles sont là, ou il ne sert plus à rien de les attendre. */
+function useImagesChargees(sources: string[]) {
+  const [pretes, setPretes] = useState(false);
+  const [locales, setLocales] = useState<Record<string, string>>({});
+  const liste = sources.join("\n");
+
+  useEffect(() => {
+    const abandon = new AbortController();
+    const adresses: string[] = [];
+    const finir = () => {
+      if (!abandon.signal.aborted) setPretes(true);
+    };
+    const charger = async (source: string) => {
+      const locale = await telecharger(source, abandon.signal);
+      adresses.push(locale);
+      await Object.assign(new Image(), { src: locale }).decode();
+      if (!abandon.signal.aborted) setLocales((deja) => ({ ...deja, [source]: locale }));
+    };
+    setPretes(false);
+    setLocales({});
+    Promise.allSettled(liste.split("\n").filter(Boolean).map(charger)).then(finir);
+    const delai = setTimeout(finir, PATIENCE_IMAGES);
+    return () => {
+      abandon.abort();
+      clearTimeout(delai);
+      adresses.forEach((adresse) => URL.revokeObjectURL(adresse));
+    };
+  }, [liste]);
+
+  return { pretes, locales };
 }
 
 /** Personne ne touche l'écran pendant l'écoute : sans cela, le téléphone l'éteint au milieu de la lettre. */

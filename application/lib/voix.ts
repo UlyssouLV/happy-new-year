@@ -3,7 +3,7 @@ import { type Corps, Refus } from "./api";
 import { base } from "./base";
 import { config } from "./config";
 import { EchecVoix, prononcer } from "./elevenlabs";
-import { ecrireVoix, effacerVoixInutiles } from "./fichiers-voix";
+import { ecrireFichier, effacerFichiersInutiles } from "./fichiers";
 import { exigerConfirmation, exigerRevision, noterModification, resume } from "./lettres";
 import { heuresDesMots, type Mot } from "./mots";
 
@@ -31,11 +31,11 @@ export async function genererVoix(id: number, { revision, confirmer }: Corps) {
         exigerRevision(exigerAmi(id).revision, revision);
         base()
           .prepare("INSERT OR REPLACE INTO voix (ami_id, texte, fichier, mots) VALUES (?, ?, ?, ?)")
-          .run(id, ami.texte, ecrireVoix(audio), JSON.stringify(mots));
+          .run(id, ami.texte, ecrireFichier("voix", audio), JSON.stringify(mots));
         noterModification(id);
       })
       .immediate();
-    effacerVoixInutiles();
+    effacerFichiersInutiles();
   } catch (erreur) {
     if (erreur instanceof EchecVoix) throw new Refus(502, "voix", erreur.message);
     throw erreur;

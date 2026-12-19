@@ -22,5 +22,5 @@ export default async function PageApercu({ params }: PageProps<"/admin/amis/[id]
       </PageAmi>
     );
   }
-  return <LettreLue lettre={lettre} voix={`/api/admin/amis/${id}/voix`} />;
+  return <LettreLue lettre={lettre} adresse={`/api/admin/amis/${id}`} />;
 }
