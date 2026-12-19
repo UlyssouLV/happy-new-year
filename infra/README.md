@@ -46,7 +46,7 @@ incus exec <conteneur> --cwd /opt/happy-new-year/code -- docker compose logs exp
 incus exec <conteneur> --cwd /opt/happy-new-year/code -- docker compose stop expediteur   # tout suspendre
 ```
 
-Une livraison le redémarre : la session est gardée, et un envoi en cours se termine d'abord. Après un arrêt, les envois en retard reprennent dans l'ordre, toutes les 20 minutes.
+Une livraison le redémarre : la session est gardée, et un envoi en cours se termine d'abord. Après un arrêt, les envois en retard reprennent dans l'ordre, toutes les 20 minutes. Si l'arrêt a interrompu un envoi, ou si la session est perdue, la file attend « Reprendre la file » dans l'administration.
 
 ## Préparer un serveur
 
@@ -114,4 +114,4 @@ docker compose run --rm --no-deps application sh -c 'find /donnees -mindepth 1 -
 docker compose up -d --wait
 ```
 
-Après une restauration, WhatsApp est à relier de nouveau. **Avant de le relier**, vérifier le tableau des envois : un message parti depuis la sauvegarde y est encore « Prévu » et partirait une seconde fois. Lui donner une heure lointaine.
+Après une restauration, WhatsApp est à relier de nouveau, et la file est suspendue si le compte était connecté lors de la sauvegarde. **Avant de le relier**, vérifier le tableau des envois : un message parti depuis la sauvegarde y est encore « Prévu » et partirait une seconde fois. Lui donner une heure lointaine, puis toucher « Reprendre la file ».

@@ -21,3 +21,5 @@ export const envoyer = <T>(methode: string, chemin: string, corps: unknown = {})
 /** Dépose un fichier tel quel ; le serveur reconnaît lui-même son format. */
 export const deposer = <T>(chemin: string, fichier: File) =>
   demander<T>(chemin, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: fichier });
+
+export const lire = <T>(chemin: string) => demander<T>(chemin, {});

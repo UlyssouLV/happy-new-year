@@ -11,8 +11,12 @@ import { maintenant } from "./horloge.ts";
  * - `envoye` : reçu par WhatsApp.
  * - `incertain` : parti ou non, personne ne le sait. Jamais relancé seul.
  * - `echec` : sûrement pas parti, `raison` dit pourquoi. Attend une nouvelle heure.
+ * - `manuel` : l'administrateur l'envoie lui-même. Sorti de la file pour de bon.
  */
-export type EtatEnvoi = "prevu" | "retenu" | "en-cours" | "envoye" | "incertain" | "echec";
+export type EtatEnvoi = "prevu" | "retenu" | "en-cours" | "envoye" | "incertain" | "echec" | "manuel";
+
+/** Ce qui a suspendu la file : le compte WhatsApp est à relier, ou un envoi a mal fini. */
+export type Suspension = "deconnexion" | "echec" | "incertain";
 
 const MINUTE = 60 * 1000;
 const ESPACEMENT = 20 * MINUTE;
@@ -47,6 +51,35 @@ export function retenirNonValides() {
     .run(maintenant().toISOString());
 }
 
+/** Plus rien ne part jusqu'à la reprise. Une file déjà suspendue garde sa première cause. */
+function suspendre(cause: Suspension, amiId: number | null = null) {
+  base()
+    .prepare("UPDATE whatsapp SET suspension = ?, suspension_ami_id = ? WHERE suspension IS NULL")
+    .run(cause, amiId);
+}
+
+/** Le geste de l'administrateur. Les envois en retard repartent alors espacés ; un envoi incertain le reste. */
+export function reprendreFile() {
+  base().prepare("UPDATE whatsapp SET suspension = NULL, suspension_ami_id = NULL").run();
+}
+
+/** Ce que WhatsApp annonce. Un compte qui était connecté et qu'il faut relier suspend la file. */
+export function noterLiaison(etat: "a-relier" | "connexion" | "connecte", qr: string | null = null) {
+  base()
+    .transaction(() => {
+      base()
+        .prepare(
+          `UPDATE whatsapp SET etat = @etat, qr = @qr, relie = (relie OR @etat = 'connecte'),
+             depuis = CASE WHEN etat = @etat THEN depuis ELSE @heure END
+           WHERE etat <> @etat OR qr IS NOT @qr`,
+        )
+        .run({ etat, qr, heure: maintenant().toISOString() });
+      if (etat !== "a-relier") return;
+      if (base().prepare("UPDATE whatsapp SET relie = 0 WHERE relie = 1").run().changes) suspendre("deconnexion");
+    })
+    .immediate();
+}
+
 export type Depart = { amiId: number; numero: string; texte: string };
 
 /**
@@ -56,6 +89,7 @@ export type Depart = { amiId: number; numero: string; texte: string };
 export function prendreEnvoi(idWhatsApp: string): Depart | undefined {
   return base()
     .transaction(() => {
+      if (base().prepare("SELECT suspension FROM whatsapp").pluck().get()) return undefined;
       const heure = maintenant();
       const prochain = base()
         .prepare(
@@ -82,7 +116,7 @@ function tropTot(prevuLe: string, heure: Date): boolean {
   const dernier = base()
     .prepare(
       `SELECT parti_le AS partiLe, prevu_le AS prevuLe FROM envois
-       WHERE etat IN ('en-cours', 'envoye', 'incertain') ORDER BY parti_le DESC LIMIT 1`,
+       WHERE etat IN ('en-cours', 'envoye', 'incertain', 'manuel') AND parti_le IS NOT NULL ORDER BY parti_le DESC LIMIT 1`,
     )
     .get() as { partiLe: string; prevuLe: string } | undefined;
   if (!dernier) return false;
@@ -92,13 +126,40 @@ function tropTot(prevuLe: string, heure: Date): boolean {
   return espacer && heure.getTime() < parti + ESPACEMENT;
 }
 
-export function noterSort(amiId: number, etat: "envoye" | "incertain" | "echec", raison?: string) {
-  base().prepare("UPDATE envois SET etat = ?, raison = ? WHERE ami_id = ?").run(etat, raison ?? null, amiId);
+/** Note comment finit un envoi en cours. Tout autre sort que « envoyé » suspend la file. */
+export function noterSort(amiId: number, sort: "envoye" | "incertain" | "echec", raison?: string) {
+  base()
+    .transaction(() => {
+      // Distribué, il est arrivé, même si WhatsApp n'a pas répondu à l'envoi.
+      const etat = base()
+        .prepare(
+          `UPDATE envois SET etat = CASE WHEN distribue_le IS NULL THEN ? ELSE 'envoye' END, raison = ?
+           WHERE ami_id = ? AND etat = 'en-cours' RETURNING etat`,
+        )
+        .pluck()
+        .get(sort, raison ?? null, amiId) as EtatEnvoi | undefined;
+      // Sans état, l'ami a été retiré, ou repris à la main, pendant l'envoi : le problème reste à signaler.
+      if (sort !== "envoye" && etat !== "envoye") suspendre(sort, etat ? amiId : null);
+    })
+    .immediate();
 }
 
 /** Au démarrage : ce que l'arrêt précédent a interrompu est peut-être parti. */
 export function marquerInterrompus() {
-  base().prepare("UPDATE envois SET etat = 'incertain' WHERE etat = 'en-cours'").run();
+  const interrompus = base().prepare("SELECT ami_id FROM envois WHERE etat = 'en-cours'").pluck().all() as number[];
+  for (const amiId of interrompus) noterSort(amiId, "incertain");
+}
+
+/** Le téléphone de l'ami a reçu le message, ou l'ami l'a lu. Un envoi incertain ne l'est alors plus. */
+export function noterAccuse(idWhatsApp: string, stade: "distribue" | "lu") {
+  base()
+    .prepare(
+      `UPDATE envois SET distribue_le = coalesce(distribue_le, @heure),
+         lu_le = CASE WHEN @stade = 'lu' THEN coalesce(lu_le, @heure) ELSE lu_le END,
+         etat = CASE WHEN etat = 'incertain' THEN 'envoye' ELSE etat END
+       WHERE id_whatsapp = @idWhatsApp AND (distribue_le IS NULL OR (@stade = 'lu' AND lu_le IS NULL))`,
+    )
+    .run({ idWhatsApp, stade, heure: maintenant().toISOString() });
 }
 
 /** Le texte déjà parti sous cet identifiant : WhatsApp le redemande quand un téléphone n'a pas su le lire. */

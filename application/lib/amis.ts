@@ -25,6 +25,9 @@ type Ligne = {
   etatEnvoi: EtatEnvoi;
   message: string | null;
   raisonEnvoi: string | null;
+  distribueLe: string | null;
+  luLe: string | null;
+  ouverteLe: string | null;
 };
 
 const SELECTION = `
@@ -40,7 +43,8 @@ const SELECTION = `
       ELSE 'perimee'
     END AS etatVoix,
     voix.fichier AS fichierVoix,
-    envois.prevu_le AS prevuLe, envois.etat AS etatEnvoi, envois.message, envois.raison AS raisonEnvoi
+    envois.prevu_le AS prevuLe, envois.etat AS etatEnvoi, envois.message, envois.raison AS raisonEnvoi,
+    envois.distribue_le AS distribueLe, envois.lu_le AS luLe, envois.ouverte_le AS ouverteLe
   FROM amis
   JOIN envois ON envois.ami_id = amis.id
   JOIN lettres ON lettres.ami_id = amis.id

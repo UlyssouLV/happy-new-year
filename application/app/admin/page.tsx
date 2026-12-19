@@ -29,6 +29,7 @@ export default async function Tableau() {
                 <th>Heure d’envoi, à Paris</th>
                 <th>Envoi</th>
                 <th>Lettre</th>
+                <th>Première ouverture</th>
               </tr>
             </thead>
             <tbody>
@@ -45,6 +46,7 @@ export default async function Tableau() {
                   <td>
                     <EtatLettre etat={ami.etat} />
                   </td>
+                  <td>{ami.ouverteLe ? heureCourte(new Date(ami.ouverteLe)) : "—"}</td>
                 </tr>
               ))}
             </tbody>

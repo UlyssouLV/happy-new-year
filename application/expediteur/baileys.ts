@@ -6,12 +6,13 @@ import {
   defaultReconnectPolicy,
   initAuthCreds,
   makeWASocket,
+  proto,
   type ReconnectContext,
   useSqliteAuthState,
 } from "@whiskeysockets/baileys";
 import { config } from "../lib/config.ts";
 import { texteParti } from "../lib/file-envois.ts";
-import { type Annonce, PasParti, type WhatsApp } from "./whatsapp.ts";
+import { type Accuse, type Annonce, PasParti, type WhatsApp } from "./whatsapp.ts";
 
 /** Sans accusé de réception après ce délai, on ne sait plus si le message est parti. */
 const ATTENTE_ACCUSE = 45_000;
@@ -33,11 +34,13 @@ type Prise = ReturnType<typeof makeWASocket>;
 /** Le compte personnel de l'auteur, relié comme un appareil WhatsApp Web (ADR 0001). */
 export class Baileys implements WhatsApp {
   private annoncer: (annonce: Annonce) => void = () => {};
+  private accuser: (accuse: Accuse) => void = () => {};
   private session?: Session;
   private prise?: Prise;
 
-  async ouvrir(annoncer: (annonce: Annonce) => void) {
+  async ouvrir(annoncer: (annonce: Annonce) => void, accuser: (accuse: Accuse) => void) {
     this.annoncer = annoncer;
+    this.accuser = accuser;
     await this.chargerSession();
     if (this.session!.state.creds.me) this.connecter();
     else annoncer({ etat: "a-relier" });
@@ -95,6 +98,14 @@ export class Baileys implements WhatsApp {
       if (qr) this.annoncer({ etat: "connexion", qr });
       else if (connection === "open") this.annoncer({ etat: "connecte" });
       else if (connection) this.annoncer({ etat: "connexion" });
+    });
+    prise.ev.on("messages.update", (nouvelles) => {
+      for (const { key, update } of nouvelles) {
+        if (!key.fromMe || !key.id || !update.status) continue;
+        const { DELIVERY_ACK, READ } = proto.WebMessageInfo.Status;
+        if (update.status >= READ) this.accuser({ id: key.id, stade: "lu" });
+        else if (update.status === DELIVERY_ACK) this.accuser({ id: key.id, stade: "distribue" });
+      }
     });
     // L'échec est déjà annoncé par apresCoupure.
     prise.connect().catch(() => {});

@@ -1,8 +1,15 @@
 import { setTimeout as attendre } from "node:timers/promises";
 import { base } from "../lib/base.ts";
-import { marquerInterrompus, noterSort, prendreEnvoi, retenirNonValides } from "../lib/file-envois.ts";
+import {
+  marquerInterrompus,
+  noterAccuse,
+  noterLiaison,
+  noterSort,
+  prendreEnvoi,
+  retenirNonValides,
+} from "../lib/file-envois.ts";
 import { maintenant } from "../lib/horloge.ts";
-import { type Annonce, PasParti, type WhatsApp } from "./whatsapp.ts";
+import { PasParti, type WhatsApp } from "./whatsapp.ts";
 
 const TOUR = 200;
 const SIGNE_DE_VIE = 5000;
@@ -22,12 +29,13 @@ export async function lancer(whatsapp: WhatsApp) {
   const donnerSigneDeVie = () =>
     base().prepare("UPDATE whatsapp SET vu_le = ?").run(maintenant().toISOString());
 
-  await whatsapp.ouvrir(({ etat, qr }: Annonce) => {
-    connecte = etat === "connecte";
-    base()
-      .prepare("UPDATE whatsapp SET etat = ?, qr = ? WHERE etat <> ? OR qr IS NOT ?")
-      .run(etat, qr ?? null, etat, qr ?? null);
-  });
+  await whatsapp.ouvrir(
+    ({ etat, qr }) => {
+      connecte = etat === "connecte";
+      noterLiaison(etat, qr);
+    },
+    ({ id, stade }) => noterAccuse(id, stade),
+  );
   donnerSigneDeVie();
   // À part de la boucle : un envoi qui attend sa réponse ne fait pas passer le processus pour arrêté.
   const pouls = setInterval(donnerSigneDeVie, SIGNE_DE_VIE);

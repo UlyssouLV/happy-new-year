@@ -6,6 +6,8 @@
 - **Voix clonée** : la voix de l’auteur reproduite par une IA. Elle lit la lettre, est enregistrée à l’avance et n’est pas celle du narrateur.
 - **Validation** : le geste par lequel l’administrateur déclare une lettre prête. Sans elle, la lettre ne part pas et ne s’ouvre pas.
 - **Envoi** : le message WhatsApp qui apporte son lien à un ami, à une heure choisie. Il ne part jamais deux fois automatiquement.
+- **File** : les envois qui attendent leur heure. Un problème la suspend ; seul l’administrateur la reprend.
+- **Première ouverture** : le moment où l’ami touche « Ouvrir ma lettre » pour la première fois. Les suivantes ne sont pas notées.
 - **Lien personnel** : l’adresse secrète propre à un ami, qui ouvre sa lettre et son interview.
 - **Interview** : les réponses d’un ami, filmées question par question. Caméra et micro sont obligatoires.
 - **Narrateur** : la voix de synthèse qui mène l’interview. Elle ne lit jamais la lettre.

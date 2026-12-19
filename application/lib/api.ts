@@ -80,6 +80,6 @@ export const depotAdministrateur = (
     Response.json(await traiter(await lireFichier(requete), new URL(requete.url).searchParams, id)),
   );
 
-/** Enveloppe d'un fichier servi à l'administrateur. */
-export const fichierAdministrateur = (servir: (requete: Request, id: number, fichier: string) => Response) =>
+/** Enveloppe d'une lecture par l'administrateur : un fichier, ou l'état des envois. */
+export const lectureAdministrateur = (servir: (requete: Request, id: number, fichier: string) => Response) =>
   avecSession(async (requete, id, fichier) => servir(requete, id, fichier));

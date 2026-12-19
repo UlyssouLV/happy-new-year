@@ -36,13 +36,24 @@ const LIBELLES_ENVOI: Record<Envoi, string> = {
   envoye: "Envoyé",
   incertain: "Incertain : vérifie dans WhatsApp",
   echec: "Échec",
+  manuel: "Envoi par toi-même",
 };
 
-export function EtatEnvoi({ ami: { etat, etatEnvoi, raisonEnvoi } }: { ami: Pick<Ami, "etat" | "etatEnvoi" | "raisonEnvoi"> }) {
+/** Comme dans WhatsApp, chaque étape remplace la précédente : lu, il est forcément envoyé et distribué. */
+function libelleEnvoi({ etat, etatEnvoi, distribueLe, luLe }: Suivi) {
+  if (etatEnvoi === "retenu" && etat === "validee") return "Retenu : choisis une nouvelle heure";
+  if (etatEnvoi === "envoye" && luLe) return "Lu";
+  if (etatEnvoi === "envoye" && distribueLe) return "Distribué";
+  return LIBELLES_ENVOI[etatEnvoi];
+}
+
+export type Suivi = Pick<Ami, "etat" | "etatEnvoi" | "raisonEnvoi" | "distribueLe" | "luLe">;
+
+export function EtatEnvoi({ ami }: { ami: Suivi }) {
   return (
-    <span className="etat" data-envoi={etatEnvoi}>
-      {etatEnvoi === "retenu" && etat === "validee" ? "Retenu : choisis une nouvelle heure" : LIBELLES_ENVOI[etatEnvoi]}
-      {raisonEnvoi && ` : ${raisonEnvoi}`}
+    <span className="etat" data-envoi={ami.etatEnvoi}>
+      {libelleEnvoi(ami)}
+      {ami.raisonEnvoi && ` : ${ami.raisonEnvoi}`}
     </span>
   );
 }

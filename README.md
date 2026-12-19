@@ -58,6 +58,8 @@ cd application && node --env-file=../.env scripts/verifier-voix.ts data/essais e
 
 Les messages WhatsApp partent d’un second processus, `expediteur`. Dans l’administration, « Relier WhatsApp » affiche un QR code à scanner avec le téléphone de l’auteur. **Une fois le compte relié, les messages partent vraiment, à l’heure du tableau.** La session reste dans le volume Docker, hors des sauvegardes ; le choix de la bibliothèque est dans l’[ADR 0001](docs/adr/0001-whatsapp-par-une-bibliotheque-non-officielle.md).
 
+Le tableau suit chaque message (envoyé, distribué, lu) et note la première ouverture de la lettre ; le nombre et la durée des écoutes ne sont pas enregistrés. Un ami qui a désactivé ses confirmations de lecture reste à « Distribué ». Si WhatsApp se déconnecte ou si un envoi finit mal, **la file se suspend** et toute l’administration l’affiche : régler le problème, ou toucher « Envoyer moi-même » sur la fiche de l’ami, puis « Reprendre la file ».
+
 Pour développer sans Docker, avec Node 24 :
 
 ```sh

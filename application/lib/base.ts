@@ -90,6 +90,20 @@ const MIGRATIONS = [
   );
   INSERT INTO whatsapp (id) VALUES (1);
   `,
+  `
+  -- Ce que le message et la lettre sont devenus. \`ouverte_le\` est la première ouverture : rien ne compte les suivantes.
+  ALTER TABLE envois ADD COLUMN distribue_le TEXT;
+  ALTER TABLE envois ADD COLUMN lu_le TEXT;
+  ALTER TABLE envois ADD COLUMN ouverte_le TEXT;
+  -- Pourquoi la file est suspendue, s'il y a lieu : voir Suspension dans file-envois.ts.
+  ALTER TABLE whatsapp ADD COLUMN suspension TEXT;
+  ALTER TABLE whatsapp ADD COLUMN suspension_ami_id INTEGER REFERENCES amis(id) ON DELETE SET NULL;
+  -- Un compte a été connecté : s'il faut le relier de nouveau, c'est une déconnexion.
+  ALTER TABLE whatsapp ADD COLUMN relie INTEGER NOT NULL DEFAULT 0;
+  UPDATE whatsapp SET relie = 1 WHERE etat = 'connecte';
+  -- Depuis quand \`etat\` n'a pas changé.
+  ALTER TABLE whatsapp ADD COLUMN depuis TEXT;
+  `,
 ];
 
 function ouvrir() {

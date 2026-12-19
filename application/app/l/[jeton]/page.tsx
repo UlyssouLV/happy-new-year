@@ -14,7 +14,7 @@ export default async function PageLien({ params }: PageProps<"/l/[jeton]">) {
   const { jeton } = await params;
   const lettre = recevoirLettre(jeton);
   if (lettre.etat === "inconnue") notFound();
-  if (lettre.etat === "ouverte") return <LettreLue lettre={lettre} adresse={`/l/${jeton}`} />;
+  if (lettre.etat === "ouverte") return <LettreLue lettre={lettre} adresse={`/l/${jeton}`} ouverture={`/l/${jeton}/ouverture`} />;
 
   return (
     <PageAmi>

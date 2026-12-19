@@ -1,3 +1,5 @@
+import path from "node:path";
+import Database from "better-sqlite3";
 import { type Browser, type BrowserContextOptions, chromium, type Page, webkit } from "playwright-core";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "vitest";
 import { Application, AVANT_OUVERTURE, MOT_DE_PASSE, OUVERTURE, type Visiteur } from "./application";
@@ -510,4 +512,96 @@ test("l'administrateur touche un mot pour y ancrer une photo, puis la déplace, 
   await bouton(page, "Retirer l’image").click();
   await page.getByText("Image retirée").waitFor();
   expect(await illustres()).toEqual([]);
+});
+
+/** Tout ce que l'application garde des envois et des ouvertures. */
+function envoisGardes() {
+  const base = new Database(path.join(app.donnees, "lettres.sqlite"), { readonly: true });
+  try {
+    return base.prepare("SELECT * FROM envois").all() as { ouverte_le: string | null }[];
+  } finally {
+    base.close();
+  }
+}
+
+/** Un navigateur où l'administrateur est connecté. */
+async function ouvrirAdministration(chemin: string) {
+  const page = await (await ouvrirContexte({})).newPage();
+  page.setDefaultTimeout(10_000);
+  await page.request.post(`${app.url}/api/admin/connexion`, { data: { motDePasse: MOT_DE_PASSE } });
+  await page.goto(app.url + chemin);
+  return page;
+}
+
+test("la première ouverture est notée au toucher, une seule fois, sans trace des écoutes suivantes", async () => {
+  const page = await ouvrirLien();
+  await page.waitForFunction(() => document.querySelector("audio")!.readyState >= 1);
+  // Charger la page, comme le fait l'aperçu de WhatsApp, ne compte pas.
+  await app.visiteur().page(ami.chemin);
+  expect(envoisGardes()[0].ouverte_le).toBeNull();
+  expect((await admin.page("/admin")).html).not.toContain("25 déc. 2026, 11:07");
+
+  app.regler("2026-12-25T10:07:00Z");
+  await bouton(page, "Ouvrir ma lettre").click();
+  await expect.poll(() => envoisGardes()[0].ouverte_le).toBe("2026-12-25T10:07:00.000Z");
+  expect((await admin.page("/admin")).html).toContain("25 déc. 2026, 11:07");
+
+  const gardes = envoisGardes();
+  app.regler("2026-12-27T10:00:00Z");
+  await attendreInstant(page, 0.5);
+  await placer(page, TEXTE.length / 10 - 0.5);
+  const demandes: string[] = [];
+  page.on("request", (requete) => demandes.push(requete.url()));
+  await bouton(page, "Revoir depuis le début").click();
+  await bouton(page, "Mettre en pause").waitFor();
+  expect(demandes).toEqual([]);
+  await page.reload();
+  const notee = page.waitForResponse((reponse) => reponse.url().endsWith("/ouverture"));
+  await bouton(page, "Ouvrir ma lettre").click();
+  await notee;
+  expect(envoisGardes()).toEqual(gardes);
+});
+
+test("ni l'aperçu de l'administrateur, ni un lien encore fermé ou faux ne notent une ouverture", async () => {
+  const chemin = `${ami.chemin}/ouverture`;
+  expect((await app.visiteur().envoyer("POST", chemin)).status).toBe(404); // avant l'heure
+  expect((await app.visiteur().envoyer("POST", "/l/faux/ouverture")).status).toBe(404);
+  app.regler(OUVERTURE);
+  expect((await app.visiteur().envoyer("POST", chemin)).status).toBe(404); // pas encore validée
+
+  await admin.envoyer("POST", `/api/admin/amis/${ami.id}/lettre/validation`, { revision: 2 });
+  const page = await ouvrirAdministration(`/admin/amis/${ami.id}/apercu`);
+  await bouton(page, "Ouvrir ma lettre").click();
+  await attendreInstant(page, 0.5);
+  expect(envoisGardes()[0].ouverte_le).toBeNull();
+});
+
+test("« Envoyer moi-même » ouvre WhatsApp une fois l'ami retiré de la file", async () => {
+  await admin.envoyer("POST", `/api/admin/amis/${ami.id}/lettre/validation`, { revision: 2 });
+  const page = await ouvrirAdministration(`/admin/amis/${ami.id}`);
+  let etatAlors = "";
+  await page.route("https://wa.me/**", async (route) => {
+    etatAlors = (envoisGardes()[0] as unknown as { etat: string }).etat;
+    await route.fulfill({ contentType: "text/html", body: "WhatsApp" });
+  });
+  await bouton(page, "Envoyer moi-même").click();
+  await page.waitForURL("https://wa.me/**");
+  expect(etatAlors).toBe("manuel");
+  const adresse = new URL(page.url());
+  expect(adresse.pathname).toBe("/33639980001");
+  expect(adresse.searchParams.get("text")).toContain(ami.chemin);
+});
+
+test("la file suspendue se reprend d'un toucher, sans perdre la lettre en cours d'écriture", async () => {
+  await admin.envoyer("POST", `/api/admin/amis/${ami.id}/lettre/validation`, { revision: 2 });
+  app.whatsapp.repondre = () => ({ refus: "ce numéro n’a pas WhatsApp" });
+  app.whatsapp.dejaRelie();
+  app.lancerExpediteur();
+  const page = await ouvrirAdministration(`/admin/amis/${ami.id}`);
+  await page.getByLabel("Texte de la lettre").fill("Un brouillon.");
+  app.regler(OUVERTURE);
+  // L'alerte arrive seule sur la page déjà ouverte.
+  await bouton(page, "Reprendre la file").click({ timeout: 15_000 });
+  await bouton(page, "Reprendre la file").waitFor({ state: "detached" });
+  expect(await page.getByLabel("Texte de la lettre").inputValue()).toBe("Un brouillon.");
 });

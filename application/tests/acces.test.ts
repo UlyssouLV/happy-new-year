@@ -25,11 +25,14 @@ test("sans session, aucune requête d'administration n'est acceptée", async () 
     ["POST", "/api/admin/amis/1/voix"],
     ["PATCH", "/api/admin/amis/1/envoi"],
     ["POST", "/api/admin/whatsapp/liaison"],
+    ["POST", "/api/admin/amis/1/envoi/manuel"],
+    ["POST", "/api/admin/envois/reprise"],
   ];
   for (const [methode, chemin] of requetes) {
     const reponse = await app.visiteur().envoyer(methode, chemin, { prenom: "Intrus", numero: "0639980001" });
     expect(reponse.status, `${methode} ${chemin}`).toBe(401);
   }
+  expect((await app.visiteur().requete("/api/admin/envois/alertes")).status).toBe(401);
   const admin = await app.administrateur();
   expect((await admin.page("/admin")).html).not.toContain("Intrus");
 });

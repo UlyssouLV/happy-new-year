@@ -44,7 +44,7 @@ const decoder = (html: string) =>
     .replace(/&#x27;/g, "'")
     .replace(/&amp;/g, "&");
 
-/** Les cases de la ligne d'un ami, telles qu'on les lit : prénom, numéro, heure, envoi, lettre. */
+/** Les cases de la ligne d'un ami, telles qu'on les lit : prénom, numéro, heure, envoi, lettre, première ouverture. */
 async function ligne(prenom: string) {
   const { html } = await admin.page("/admin");
   const lignes = [...html.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map(([, contenu]) =>
@@ -60,6 +60,15 @@ async function messageAffiche({ id }: Ami) {
   const { html } = await admin.page(`/admin/amis/${id}`);
   return decoder(/<textarea[^>]*name="message"[^>]*>([\s\S]*?)<\/textarea>/.exec(html)![1]);
 }
+
+/** L'alerte en tête d'une page d'administration, sans ses balises. Vide : tout va bien. */
+async function alerte(chemin = "/admin") {
+  const { html } = await admin.page(chemin);
+  const bloc = /<div class="avertissement" role="alert"[^>]*>([\s\S]*?)<\/div>/.exec(html)?.[1] ?? "";
+  return decoder(bloc.replace(/<[^>]+>/g, ""));
+}
+const reprendre = async () => expect((await admin.envoyer("POST", "/api/admin/envois/reprise")).status).toBe(200);
+const moiMeme = ({ id }: Ami) => admin.envoyer("POST", `/api/admin/amis/${id}/envoi/manuel`);
 
 const recus = () => app.whatsapp.messages.map(({ numero }) => numero);
 
@@ -311,8 +320,171 @@ test("un message refusé par WhatsApp est un échec expliqué, et une nouvelle h
 
   app.whatsapp.repondre = () => ({ recu: true });
   await modifier(camille, { heure: "2026-12-25T12:00" });
+  await reprendre();
   app.regler("2026-12-25T11:00:00Z");
   await jusqua(async () => expect(await envoi("Camille")).toBe("Envoyé"));
+});
+
+test("le tableau suit chaque message : envoyé, distribué, lu", async () => {
+  await ajouterValide("Camille", "0639980001");
+  demarrerRelie();
+  app.regler(OUVERTURE);
+  await jusqua(async () => expect(await envoi("Camille")).toBe("Envoyé"));
+  app.whatsapp.accuser("+33639980001", "distribue");
+  await jusqua(async () => expect(await envoi("Camille")).toBe("Distribué"));
+  app.whatsapp.accuser("+33639980001", "lu");
+  await jusqua(async () => expect(await envoi("Camille")).toBe("Lu"));
+  // Un accusé en retard ou répété ne fait pas reculer.
+  app.whatsapp.accuser("+33639980001", "distribue");
+  await laisserTourner();
+  expect(await envoi("Camille")).toBe("Lu");
+  expect(await alerte()).toBe("");
+});
+
+test("un envoi en échec suspend la file, s'affiche partout, et la reprise garde l'espacement", async () => {
+  const camille = await ajouterValide("Camille", "0639980001");
+  await ajouterValide("Alix", "0639980002");
+  await ajouterValide("Sacha", "0639980003");
+  app.whatsapp.repondre = ({ numero }) => (numero.endsWith("1") ? { refus: "ce numéro n’a pas WhatsApp" } : { recu: true });
+  demarrerRelie();
+  app.regler(OUVERTURE);
+  await jusqua(async () => expect(await envoi("Camille")).toContain("Échec"));
+  for (const chemin of ["/admin", `/admin/amis/${camille.id}`]) {
+    expect(await alerte(chemin), chemin).toContain("La file des envois est suspendue");
+    expect(await alerte(chemin), chemin).toContain("Camille n’est pas parti : ce numéro n’a pas WhatsApp");
+  }
+  // Qui n'est pas connecté n'en sait rien.
+  expect((await app.visiteur().page("/admin/connexion")).html).not.toContain("suspendue");
+
+  // Ni l'heure des suivants, ni un redémarrage ne la relancent.
+  app.regler("2026-12-25T12:00:00Z");
+  await app.arreterExpediteur();
+  app.lancerExpediteur();
+  await laisserTourner();
+  expect(recus()).toEqual(["+33639980001"]);
+  expect(await envoi("Alix")).toBe("Prévu");
+
+  await reprendre();
+  expect(await alerte()).toBe("");
+  await jusqua(async () => expect(await envoi("Alix")).toBe("Envoyé"));
+  app.regler("2026-12-25T12:19:59Z");
+  await laisserTourner();
+  expect(recus()).toHaveLength(2);
+  app.regler("2026-12-25T12:20:00Z");
+  await jusqua(async () => expect(await envoi("Sacha")).toBe("Envoyé"));
+  expect(await envoi("Camille")).toContain("Échec");
+  expect(recus()).toEqual(["+33639980001", "+33639980002", "+33639980003"]);
+});
+
+test("une session déconnectée suspend la file : relier ne suffit pas, il faut la reprendre", async () => {
+  const camille = await ajouterValide("Camille", "0639980001");
+  demarrerRelie();
+  await jusqua(async () => expect(await alerte()).toBe(""));
+  app.whatsapp.deconnecter();
+  await jusqua(async () => expect(await alerte()).toContain("WhatsApp s’est déconnecté"));
+  expect(await alerte(`/admin/amis/${camille.id}`)).toContain("WhatsApp n’est pas connecté");
+
+  app.whatsapp.dejaRelie();
+  app.regler(OUVERTURE);
+  await jusqua(async () => expect(await alerte()).not.toContain("n’est pas connecté"));
+  await laisserTourner();
+  expect(recus()).toEqual([]);
+  expect(await alerte()).toContain("La file des envois est suspendue");
+  await reprendre();
+  await jusqua(async () => expect(await envoi("Camille")).toBe("Envoyé"));
+});
+
+test("une session perdue pendant un arrêt, comme après une restauration, suspend la file", async () => {
+  await ajouterValide("Camille");
+  demarrerRelie();
+  await jusqua(async () => expect(await alerte()).toBe(""));
+  await app.arreterExpediteur();
+  app.whatsapp.deconnecter();
+  app.lancerExpediteur();
+  await jusqua(async () => expect(await alerte()).toContain("WhatsApp s’est déconnecté"));
+});
+
+test("un processus d'envoi arrêté ou une coupure qui dure s'affichent partout", async () => {
+  const camille = await ajouter("Camille");
+  expect(await alerte(`/admin/amis/${camille.id}`)).toContain("processus d’envoi est arrêté");
+  demarrerRelie();
+  await jusqua(async () => expect(await alerte()).toBe(""));
+  app.whatsapp.couper();
+  await jusqua(async () => expect((await admin.page("/admin")).html).toContain('data-whatsapp="connexion"'));
+  expect(await alerte()).toBe("");
+  app.regler("2026-12-20T09:01:30Z");
+  await jusqua(async () => expect(await alerte()).toContain("ne répond plus"));
+  app.whatsapp.couper(false);
+  await jusqua(async () => expect(await alerte()).toBe(""));
+});
+
+test("un envoi incertain suspend la file, n'est pas relancé par la reprise, et un accusé lève le doute", async () => {
+  await ajouterValide("Camille", "0639980001");
+  await ajouterValide("Alix", "0639980002");
+  app.whatsapp.repondre = () => "silence";
+  app.regler(OUVERTURE);
+  demarrerRelie();
+  await jusqua(() => expect(recus()).toHaveLength(1));
+  await app.arreterExpediteur("SIGKILL");
+  app.whatsapp.repondre = () => ({ recu: true });
+  app.regler("2026-12-25T10:30:00Z");
+  app.lancerExpediteur();
+  await jusqua(async () => expect(await alerte()).toContain("Camille est peut-être parti"));
+  await laisserTourner();
+  expect(recus()).toHaveLength(1);
+
+  await reprendre();
+  await jusqua(async () => expect(await envoi("Alix")).toBe("Envoyé"));
+  expect(await envoi("Camille")).toContain("Incertain");
+  expect(recus()).toEqual(["+33639980001", "+33639980002"]);
+
+  app.whatsapp.accuser("+33639980001", "distribue");
+  await jusqua(async () => expect(await envoi("Camille")).toBe("Distribué"));
+});
+
+test("« Envoyer moi-même » retire l'ami de la file et donne WhatsApp avec son numéro et son message", async () => {
+  const camille = await ajouter("Camille", "0639980001");
+  // Sans validation, le lien ne part pas, même à la main.
+  expect((await moiMeme(camille)).status).toBe(409);
+  expect(await envoi("Camille")).toBe("Prévu");
+
+  await valider(camille);
+  const message = `Coucou & à toi ! 100 %\n${camille.lien}`;
+  await modifier(camille, { message });
+  await ajouterValide("Alix", "0639980002");
+  const reponse = await moiMeme(camille);
+  expect(reponse.status).toBe(200);
+  const adresse = new URL((await reponse.json()).adresse);
+  expect(adresse.origin + adresse.pathname).toBe("https://wa.me/33639980001");
+  expect(adresse.searchParams.get("text")).toBe(message);
+  expect(await envoi("Camille")).toBe("Envoi par toi-même");
+  expect((await modifier(camille, { heure: "2026-12-26T11:00" })).status).toBe(409);
+
+  demarrerRelie();
+  app.regler("2026-12-25T10:20:00Z");
+  await jusqua(async () => expect(await envoi("Alix")).toBe("Envoyé"));
+  await laisserTourner();
+  expect(recus()).toEqual(["+33639980002"]);
+  // WhatsApp a déjà celui d'Alix.
+  const alix = { id: camille.id + 1, lien: "" };
+  expect((await moiMeme(alix)).status).toBe(409);
+});
+
+test("un message en route ne s'envoie pas à la main, sauf si le processus d'envoi est mort avec lui", async () => {
+  const camille = await ajouterValide("Camille", "0639980001");
+  app.whatsapp.repondre = () => "silence";
+  app.regler(OUVERTURE);
+  demarrerRelie();
+  await jusqua(async () => expect(await envoi("Camille")).toBe("Envoi en cours"));
+  expect((await moiMeme(camille)).status).toBe(409);
+
+  await app.arreterExpediteur("SIGKILL");
+  app.regler("2026-12-25T10:05:00Z");
+  expect((await moiMeme(camille)).status).toBe(200);
+  app.lancerExpediteur();
+  await laisserTourner();
+  expect(recus()).toHaveLength(1);
+  expect(await envoi("Camille")).toBe("Envoi par toi-même");
 });
 
 test("un ami ajouté après le 25 décembre reçoit sa lettre, qui s'ouvre aussitôt", async () => {

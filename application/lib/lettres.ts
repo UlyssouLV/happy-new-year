@@ -158,3 +158,14 @@ export function recevoirLettre(jeton: string): LettreRecue {
   );
   return copie ? { etat: "ouverte", ...copie } : { etat: "en-preparation" };
 }
+
+/** L'ami a touché « Ouvrir ma lettre ». Seule la première fois est notée. Faux si ce lien n'ouvre rien. */
+export function noterOuverture(jeton: string): boolean {
+  if (recevoirLettre(jeton).etat !== "ouverte") return false;
+  base()
+    .prepare(
+      "UPDATE envois SET ouverte_le = ? WHERE ouverte_le IS NULL AND ami_id = (SELECT id FROM amis WHERE jeton = ?)",
+    )
+    .run(maintenant().toISOString(), jeton);
+  return true;
+}

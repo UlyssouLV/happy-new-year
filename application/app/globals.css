@@ -124,7 +124,8 @@ audio {
   background: #d5e8dc;
 }
 
-.etat[data-envoi="prevu"] {
+.etat[data-envoi="prevu"],
+.etat[data-envoi="manuel"] {
   background: transparent;
 }
 

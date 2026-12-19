@@ -3,6 +3,7 @@ import { type Corps, Refus } from "./api";
 import { base } from "./base";
 import { messageType } from "./file-envois";
 import { depuisParis, heureSaisissable, maintenant } from "./horloge";
+import { processusMuet } from "./whatsapp";
 
 function verifierHeure(saisie: unknown): string {
   const heure = depuisParis(String(saisie));
@@ -26,7 +27,7 @@ export function modifierEnvoi(id: number, { heure, message }: Corps): Ami {
   return base()
     .transaction(() => {
       const ami = exigerAmi(id);
-      if (["en-cours", "envoye", "incertain"].includes(ami.etatEnvoi)) {
+      if (["en-cours", "envoye", "incertain", "manuel"].includes(ami.etatEnvoi)) {
         throw new Refus(409, "parti", "Ce message est déjà parti, ou l’est peut-être : il ne se modifie plus.");
       }
       if (message !== undefined) {
@@ -38,6 +39,32 @@ export function modifierEnvoi(id: number, { heure, message }: Corps): Ami {
           .run(verifierHeure(heure), id);
       }
       return exigerAmi(id);
+    })
+    .immediate();
+}
+
+/**
+ * « Envoyer moi-même » : sort l'ami de la file, puis donne l'adresse qui ouvre WhatsApp sur son numéro, message prêt.
+ * Dans cet ordre, le message automatique ne peut plus doubler celui de l'administrateur.
+ */
+export function envoyerSoiMeme(id: number): { adresse: string } {
+  return base()
+    .transaction(() => {
+      const { etat, etatEnvoi, numero, message } = exigerAmi(id);
+      if (etatEnvoi === "envoye") throw new Refus(409, "parti", "WhatsApp a déjà reçu ce message.");
+      // Si le processus d'envoi est mort en route, personne d'autre ne dira ce qu'est devenu le message.
+      if (etatEnvoi === "en-cours" && !processusMuet()) {
+        throw new Refus(409, "en-cours", "Ce message est en train de partir : attends une minute, puis recharge la page.");
+      }
+      if (etat !== "validee") throw new Refus(409, "validation", "Valide d’abord la lettre : son lien ne doit pas partir avant.");
+      base()
+        .prepare(
+          `UPDATE envois SET etat = 'manuel', message = ?, raison = NULL,
+             parti_le = CASE WHEN etat IN ('prevu', 'retenu', 'echec') THEN NULL ELSE parti_le END
+           WHERE ami_id = ?`,
+        )
+        .run(message, id);
+      return { adresse: `https://wa.me/${numero.slice(1)}?text=${encodeURIComponent(message)}` };
     })
     .immediate();
 }

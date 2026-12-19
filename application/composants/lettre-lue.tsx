@@ -14,8 +14,16 @@ type ImageLue = { fichier: string; position: number; source: string };
 /** Passé ce délai, la voix n'attend plus les images : elles apparaîtront si elles arrivent. */
 const PATIENCE_IMAGES = 30_000;
 
-/** La lettre que l'on écoute. Le son et les images sont sous `adresse` ; l'ami et l'aperçu ne diffèrent que par elle. */
-export function LettreLue({ lettre, adresse }: { lettre: Lettre; adresse: string }) {
+type Props = {
+  lettre: Lettre;
+  /** Le son et les images sont dessous. */
+  adresse: string;
+  /** Où noter la première ouverture. Absente de l'aperçu, qui ne compte pas. */
+  ouverture?: string;
+};
+
+/** La lettre que l'on écoute. L'ami et l'aperçu ne diffèrent que par ces adresses. */
+export function LettreLue({ lettre, adresse, ouverture }: Props) {
   const router = useRouter();
   const audio = useRef<HTMLAudioElement>(null);
   const [moment, setMoment] = useState<Moment>("accueil");
@@ -79,7 +87,18 @@ export function LettreLue({ lettre, adresse }: { lettre: Lettre; adresse: string
     if (moment === "preparation" && pret) jouer();
   }, [moment, pret, jouer]);
 
+  // Une seule fois par page : les écoutes suivantes ne laissent aucune trace. Un échec se rattrape au prochain toucher.
+  const ouvertureNotee = useRef(false);
+  function noterOuverture() {
+    if (!ouverture || ouvertureNotee.current) return;
+    ouvertureNotee.current = true;
+    fetch(ouverture, { method: "POST", keepalive: true })
+      .then(({ ok }) => (ouvertureNotee.current = ok))
+      .catch(() => (ouvertureNotee.current = false));
+  }
+
   function commencer() {
+    noterOuverture();
     setMoment("preparation");
     if (pret) {
       audio.current!.currentTime = 0;
