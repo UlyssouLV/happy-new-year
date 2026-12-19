@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
@@ -67,6 +67,15 @@ test("une sauvegarde faite pendant que l'application tourne se restaure à part,
   } finally {
     await restauree.nettoyer();
   }
+});
+
+test("la session WhatsApp, qui donne accès au compte, n'entre pas dans les sauvegardes", () => {
+  for (const nom of ["whatsapp.sqlite", "whatsapp.sqlite-wal", "whatsapp.sqlite-shm"]) {
+    writeFileSync(path.join(app.donnees, nom), "session");
+  }
+  sauvegarder();
+  const [copie] = readdirSync(sauvegardes);
+  expect(readdirSync(path.join(sauvegardes, copie))).toEqual(["lettres.sqlite"]);
 });
 
 test("les sauvegardes de plus de 14 jours sont supprimées, et rien d'autre", () => {

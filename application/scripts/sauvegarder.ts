@@ -7,6 +7,8 @@ import { maintenant } from "../lib/horloge.ts";
 
 const JOURS_GARDES = 14;
 const BASE = "lettres.sqlite";
+// Elle donne accès au compte, et une vieille session ne vaut rien. Sans elle, une copie restaurée n'envoie aucun message.
+const SESSION_WHATSAPP = "whatsapp.sqlite";
 
 const source = process.env.DOSSIER_DONNEES;
 const destination = process.argv[2];
@@ -36,7 +38,7 @@ if (controle !== "ok") throw new Error(`La copie de la base est abîmée : ${con
 
 cpSync(source, enCours, {
   recursive: true,
-  filter: (fichier) => !path.relative(source, fichier).startsWith(BASE),
+  filter: (fichier) => ![BASE, SESSION_WHATSAPP].some((nom) => path.relative(source, fichier).startsWith(nom)),
 });
 renameSync(enCours, path.join(destination, nom));
 

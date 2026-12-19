@@ -2,8 +2,8 @@ import { randomBytes } from "node:crypto";
 import parsePhoneNumber from "libphonenumber-js";
 import { type Corps, Refus } from "./api";
 import { base } from "./base";
-import { config } from "./config";
 import { effacerFichiersInutiles } from "./fichiers";
+import { type EtatEnvoi, heureProposee, lienPersonnel, messageType } from "./file-envois";
 
 /** Où en est la lettre : jamais validée, validée, ou validée puis reprise après l'ouverture. */
 export type Etat = "brouillon" | "validee" | "correction";
@@ -21,6 +21,10 @@ type Ligne = {
   etat: Etat;
   etatVoix: EtatVoix;
   fichierVoix: string | null;
+  prevuLe: string;
+  etatEnvoi: EtatEnvoi;
+  message: string | null;
+  raisonEnvoi: string | null;
 };
 
 const SELECTION = `
@@ -35,8 +39,10 @@ const SELECTION = `
       WHEN voix.texte = lettres.texte THEN 'a-jour'
       ELSE 'perimee'
     END AS etatVoix,
-    voix.fichier AS fichierVoix
+    voix.fichier AS fichierVoix,
+    envois.prevu_le AS prevuLe, envois.etat AS etatEnvoi, envois.message, envois.raison AS raisonEnvoi
   FROM amis
+  JOIN envois ON envois.ami_id = amis.id
   JOIN lettres ON lettres.ami_id = amis.id
   LEFT JOIN voix ON voix.ami_id = amis.id
   LEFT JOIN copies_validees ON copies_validees.ami_id = amis.id`;
@@ -44,13 +50,15 @@ const SELECTION = `
 const presenter = ({ jeton, ...ami }: Ligne) => ({
   ...ami,
   numeroAffiche: parsePhoneNumber(ami.numero)?.formatInternational() ?? ami.numero,
-  lien: `${config().urlPublique}/l/${jeton}`,
+  lien: lienPersonnel(jeton),
+  message: ami.message ?? messageType(ami.prenom, lienPersonnel(jeton)),
 });
 
 export type Ami = ReturnType<typeof presenter>;
 
+/** Tous les amis, dans l'ordre des envois. */
 export function listerAmis(): Ami[] {
-  return (base().prepare(`${SELECTION} ORDER BY amis.id`).all() as Ligne[]).map(presenter);
+  return (base().prepare(`${SELECTION} ORDER BY envois.prevu_le, amis.id`).all() as Ligne[]).map(presenter);
 }
 
 export function trouverAmi(id: number): Ami | undefined {
@@ -81,14 +89,15 @@ function verifierFiche(corps: Corps) {
 export function ajouterAmi(corps: Corps): Ami {
   const { prenom, numero } = verifierFiche(corps);
   const jeton = randomBytes(32).toString("base64url");
-  const id = base().transaction(() => {
+  const ajouter = base().transaction(() => {
     const { lastInsertRowid } = base()
       .prepare("INSERT INTO amis (prenom, numero, jeton) VALUES (?, ?, ?)")
       .run(prenom, numero, jeton);
     base().prepare("INSERT INTO lettres (ami_id) VALUES (?)").run(lastInsertRowid);
+    base().prepare("INSERT INTO envois (ami_id, prevu_le) VALUES (?, ?)").run(lastInsertRowid, heureProposee());
     return Number(lastInsertRowid);
-  })();
-  return exigerAmi(id);
+  });
+  return exigerAmi(ajouter.immediate());
 }
 
 export function modifierAmi(id: number, corps: Corps): Ami {

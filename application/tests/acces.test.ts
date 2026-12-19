@@ -23,6 +23,8 @@ test("sans session, aucune requête d'administration n'est acceptée", async () 
     ["PUT", "/api/admin/amis/1/lettre"],
     ["POST", "/api/admin/amis/1/lettre/validation"],
     ["POST", "/api/admin/amis/1/voix"],
+    ["PATCH", "/api/admin/amis/1/envoi"],
+    ["POST", "/api/admin/whatsapp/liaison"],
   ];
   for (const [methode, chemin] of requetes) {
     const reponse = await app.visiteur().envoyer(methode, chemin, { prenom: "Intrus", numero: "0639980001" });

@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import Database from "better-sqlite3";
-import { config } from "./config";
+import { config } from "./config.ts";
 
 /** Une entrée par évolution du schéma, jamais modifiée après une livraison : on en ajoute une autre. */
 const MIGRATIONS = [
@@ -63,6 +63,32 @@ const MIGRATIONS = [
   );
   CREATE INDEX images_par_ami ON images (ami_id);
   ALTER TABLE copies_validees ADD COLUMN images TEXT NOT NULL DEFAULT '[]';
+  `,
+  `
+  -- L'envoi de chaque ami. États : voir EtatEnvoi dans file-envois.ts.
+  CREATE TABLE envois (
+    ami_id INTEGER PRIMARY KEY REFERENCES amis(id) ON DELETE CASCADE,
+    prevu_le TEXT NOT NULL,
+    etat TEXT NOT NULL DEFAULT 'prevu',
+    -- Vide : le message type. Au départ, le texte exact qui est parti.
+    message TEXT,
+    parti_le TEXT,
+    id_whatsapp TEXT,
+    raison TEXT
+  );
+  INSERT INTO envois (ami_id, prevu_le)
+    SELECT id, strftime('%Y-%m-%dT%H:%M:%fZ', '2026-12-25T10:00:00Z',
+      '+' || (20 * (row_number() OVER (ORDER BY id) - 1)) || ' minutes')
+    FROM amis;
+  -- Ce que le processus d'envoi dit de WhatsApp, et ce que l'administrateur lui demande. La session est ailleurs.
+  CREATE TABLE whatsapp (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    etat TEXT NOT NULL DEFAULT 'a-relier',
+    qr TEXT,
+    vu_le TEXT,
+    liaison_demandee INTEGER NOT NULL DEFAULT 0
+  );
+  INSERT INTO whatsapp (id) VALUES (1);
   `,
 ];
 

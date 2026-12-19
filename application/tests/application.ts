@@ -1,8 +1,9 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { FauxElevenLabs } from "./elevenlabs";
+import { FauxWhatsApp } from "./whatsapp";
 
 const racine = path.resolve(import.meta.dirname, "..");
 
@@ -58,9 +59,12 @@ export class Visiteur {
 export class Application {
   url = "";
   readonly elevenlabs = new FauxElevenLabs();
+  readonly whatsapp = new FauxWhatsApp();
   private urlElevenLabs = "";
+  private urlWhatsApp = "";
   private dossier = mkdtempSync(path.join(tmpdir(), "lettre-"));
   private processus?: ChildProcess;
+  private expediteur?: ChildProcess;
 
   private constructor(private config: Record<string, string>) {}
 
@@ -68,6 +72,7 @@ export class Application {
     const app = new Application(config);
     app.regler(maintenant);
     app.urlElevenLabs = await app.elevenlabs.lancer();
+    app.urlWhatsApp = await app.whatsapp.lancer();
     await app.lancer();
     return app;
   }
@@ -81,7 +86,46 @@ export class Application {
   }
 
   regler(maintenant: string) {
-    writeFileSync(this.horloge, maintenant);
+    // D'un seul coup : le processus d'envoi lit l'horloge sans cesse et ne doit pas la trouver vide.
+    writeFileSync(`${this.horloge}.neuve`, maintenant);
+    renameSync(`${this.horloge}.neuve`, this.horloge);
+  }
+
+  private get environnement(): NodeJS.ProcessEnv {
+    return {
+      PATH: process.env.PATH,
+      HOME: process.env.HOME,
+      NODE_ENV: "production",
+      NEXT_TELEMETRY_DISABLED: "1",
+      DOSSIER_DONNEES: this.donnees,
+      HORLOGE_FICHIER: this.horloge,
+      ADMIN_MOT_DE_PASSE: MOT_DE_PASSE,
+      URL_PUBLIQUE: "https://lettre.example",
+      ELEVENLABS_URL: this.urlElevenLabs,
+      ELEVENLABS_CLE: "cle-de-test",
+      ELEVENLABS_VOIX: "voix-de-test",
+      ELEVENLABS_MODELE: "modele-de-test",
+      FAUX_WHATSAPP: this.urlWhatsApp,
+      ...this.config,
+    };
+  }
+
+  /** Démarre le processus d'envoi, à part de l'application. */
+  lancerExpediteur() {
+    this.expediteur = spawn(process.execPath, ["tests/expediteur.ts"], {
+      cwd: racine,
+      stdio: ["ignore", "ignore", "inherit"],
+      env: this.environnement,
+    });
+  }
+
+  /** SIGTERM est un arrêt demandé, comme à une livraison ; SIGKILL, une panne. */
+  async arreterExpediteur(signal: NodeJS.Signals = "SIGTERM") {
+    const processus = this.expediteur;
+    if (!processus || processus.exitCode !== null || processus.signalCode !== null) return;
+    const fin = new Promise((resolve) => processus.once("exit", resolve));
+    processus.kill(signal);
+    await fin;
   }
 
   async lancer() {
@@ -91,21 +135,7 @@ export class Application {
       {
         cwd: racine,
         stdio: ["ignore", "pipe", "pipe"],
-        env: {
-          PATH: process.env.PATH,
-          HOME: process.env.HOME,
-          NODE_ENV: "production",
-          NEXT_TELEMETRY_DISABLED: "1",
-          DOSSIER_DONNEES: this.donnees,
-          HORLOGE_FICHIER: this.horloge,
-          ADMIN_MOT_DE_PASSE: MOT_DE_PASSE,
-          URL_PUBLIQUE: "https://lettre.example",
-          ELEVENLABS_URL: this.urlElevenLabs,
-          ELEVENLABS_CLE: "cle-de-test",
-          ELEVENLABS_VOIX: "voix-de-test",
-          ELEVENLABS_MODELE: "modele-de-test",
-          ...this.config,
-        },
+        env: this.environnement,
       },
     );
     this.processus = processus;
@@ -143,8 +173,10 @@ export class Application {
   }
 
   async nettoyer() {
+    await this.arreterExpediteur("SIGKILL");
     await this.arreter();
     this.elevenlabs.arreter();
+    this.whatsapp.arreter();
     rmSync(this.dossier, { recursive: true, force: true });
   }
 

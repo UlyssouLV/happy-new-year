@@ -24,7 +24,7 @@ SERVEUR=<alias SSH du serveur>
 CONTENEUR=happy-new-year
 ```
 
-Une construction ratée laisse l'ancienne version en place. Les données, dont la future session WhatsApp, sont dans le volume Docker `happy-new-year_donnees`, que la livraison ne touche pas.
+Une construction ratée laisse l'ancienne version en place. Les données, dont la session WhatsApp, sont dans le volume Docker `happy-new-year_donnees`, que la livraison ne touche pas.
 
 ## La configuration du serveur
 
@@ -36,6 +36,17 @@ incus exec <conteneur> --cwd /opt/happy-new-year/code -- docker compose up -d --
 ```
 
 La clé ElevenLabs et l'identifiant de la voix s'y ajoutent de la même façon : `ELEVENLABS_CLE` et `ELEVENLABS_VOIX`, voir `.env.example`.
+
+## Le processus d'envoi
+
+Le service `expediteur` tient la session WhatsApp et envoie les messages. Il partage le volume de données avec l'application, et il ne doit tourner qu'à un seul endroit à la fois. L'administrateur relie son compte depuis le tableau de l'administration, par « Relier WhatsApp ».
+
+```sh
+incus exec <conteneur> --cwd /opt/happy-new-year/code -- docker compose logs expediteur   # ni nom, ni numéro
+incus exec <conteneur> --cwd /opt/happy-new-year/code -- docker compose stop expediteur   # tout suspendre
+```
+
+Une livraison le redémarre : la session est gardée, et un envoi en cours se termine d'abord. Après un arrêt, les envois en retard reprennent dans l'ordre, toutes les 20 minutes.
 
 ## Préparer un serveur
 
@@ -81,6 +92,8 @@ incus exec <conteneur> -- systemctl start happy-new-year-sauvegarde     # en fai
 incus exec <conteneur> -- journalctl -u happy-new-year-sauvegarde       # lire le résultat
 ```
 
+La session WhatsApp (`whatsapp.sqlite`) n'y est pas : elle donne accès au compte.
+
 Pour relire une sauvegarde à part, sans toucher à la production, dans le conteneur :
 
 ```sh
@@ -96,7 +109,9 @@ Pour restaurer en production, dans le conteneur. Les données actuelles sont rem
 ```sh
 cd /opt/happy-new-year/code
 systemctl start happy-new-year-sauvegarde
-docker compose stop application
+docker compose stop application expediteur
 docker compose run --rm --no-deps application sh -c 'find /donnees -mindepth 1 -delete && cp -a /sauvegardes/<date>/. /donnees/'
 docker compose up -d --wait
 ```
+
+Après une restauration, WhatsApp est à relier de nouveau. **Avant de le relier**, vérifier le tableau des envois : un message parti depuis la sauvegarde y est encore « Prévu » et partirait une seconde fois. Lui donner une heure lointaine.

@@ -1,5 +1,5 @@
 import path from "node:path";
-import { MODELE_PAR_DEFAUT } from "./elevenlabs";
+import { MODELE_PAR_DEFAUT } from "./elevenlabs.ts";
 
 const LONGUEUR_MOT_DE_PASSE = 12;
 

@@ -56,6 +56,8 @@ Pour générer la voix, renseigner `ELEVENLABS_CLE` et `ELEVENLABS_VOIX` dans `.
 cd application && node --env-file=../.env scripts/verifier-voix.ts data/essais eleven_multilingual_v2
 ```
 
+Les messages WhatsApp partent d’un second processus, `expediteur`. Dans l’administration, « Relier WhatsApp » affiche un QR code à scanner avec le téléphone de l’auteur. **Une fois le compte relié, les messages partent vraiment, à l’heure du tableau.** La session reste dans le volume Docker, hors des sauvegardes ; le choix de la bibliothèque est dans l’[ADR 0001](docs/adr/0001-whatsapp-par-une-bibliotheque-non-officielle.md).
+
 Pour développer sans Docker, avec Node 24 :
 
 ```sh
@@ -63,6 +65,7 @@ cp .env.example application/.env
 cd application
 npm ci
 npm run dev      # les données vont dans application/data/, ignoré par git
+node --env-file=.env expediteur/principal.ts   # dans un autre terminal, pour WhatsApp
 npx playwright-core install --only-shell chromium   # une fois : le navigateur des tests
 npm test         # construit l’application, puis la teste par ses requêtes HTTP et dans ce navigateur
 ```

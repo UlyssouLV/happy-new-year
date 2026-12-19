@@ -14,10 +14,12 @@
   },
   "dependencies": {
     "@fontsource-variable/literata": "^5.3.1",
+    "@whiskeysockets/baileys": "7.2.4",
     "better-sqlite3": "^13.2.0",
     "heic-decode": "^2.1.0",
     "libphonenumber-js": "^1.13.19",
     "next": "^16.5.3",
+    "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "sharp": "^0.35.6"
@@ -25,10 +27,16 @@
   "devDependencies": {
     "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^24.19.5",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "playwright-core": "^1.66.1",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "@whiskeysockets/baileys": {
+      "better-sqlite3": "$better-sqlite3"
+    }
   }
 }

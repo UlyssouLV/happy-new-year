@@ -118,8 +118,36 @@ audio {
 }
 
 .etat[data-etat="validee"],
-.etat[data-voix="a-jour"] {
+.etat[data-voix="a-jour"],
+.etat[data-envoi="envoye"],
+.etat[data-whatsapp="connecte"] {
   background: #d5e8dc;
+}
+
+.etat[data-envoi="prevu"] {
+  background: transparent;
+}
+
+.etat[data-envoi="retenu"],
+.etat[data-envoi="incertain"],
+.etat[data-envoi="echec"],
+.etat[data-whatsapp="muet"],
+.etat[data-whatsapp="a-relier"] {
+  background: #f8e9e4;
+  color: var(--alerte);
+}
+
+.envoi {
+  max-width: none;
+}
+
+.envoi input {
+  max-width: 16rem;
+}
+
+.qr {
+  display: block;
+  width: min(100%, 20rem);
 }
 
 .mots {
