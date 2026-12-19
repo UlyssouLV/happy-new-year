@@ -34,19 +34,25 @@ export async function lireCorps(requete: Request): Promise<Corps> {
 
 type Contexte = { params: Promise<{ id?: string } | undefined> };
 
-/** Enveloppe de toute requête d'administration : session, corps JSON et refus. `id` est l'ami visé par l'adresse. */
-export function requeteAdministrateur(traiter: (corps: Corps, id: number) => unknown) {
+/** Exige la session, puis transforme un refus en réponse. `id` est l'ami visé par l'adresse. */
+function avecSession(traiter: (requete: Request, id: number) => Promise<Response>) {
   return async (requete: Request, contexte: Contexte): Promise<Response> => {
     try {
       if (!(await estAdministrateur())) {
         throw new Refus(401, "session", "Ta session a expiré. Reconnecte-toi dans un autre onglet, puis réessaie.");
       }
-      const corps = await lireCorps(requete);
-      const id = Number((await contexte.params)?.id);
-      return Response.json((await traiter(corps, id)) ?? {});
+      return await traiter(requete, Number((await contexte.params)?.id));
     } catch (erreur) {
       if (erreur instanceof Refus) return erreur.reponse;
       throw erreur;
     }
   };
 }
+
+/** Enveloppe de toute requête d'administration qui agit : session, corps JSON et refus. */
+export const requeteAdministrateur = (traiter: (corps: Corps, id: number) => unknown) =>
+  avecSession(async (requete, id) => Response.json((await traiter(await lireCorps(requete), id)) ?? {}));
+
+/** Enveloppe d'un fichier servi à l'administrateur. */
+export const fichierAdministrateur = (servir: (requete: Request, id: number) => Response) =>
+  avecSession(async (requete, id) => servir(requete, id));

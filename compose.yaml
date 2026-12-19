@@ -12,6 +12,9 @@ services:
       ADMIN_MOT_DE_PASSE: ${ADMIN_MOT_DE_PASSE:?à renseigner dans .env, voir .env.example}
       URL_PUBLIQUE: ${URL_PUBLIQUE:-http://localhost:3000}
       OUVERTURE: ${OUVERTURE:-2026-12-25T11:00:00+01:00}
+      ELEVENLABS_CLE: ${ELEVENLABS_CLE:-}
+      ELEVENLABS_VOIX: ${ELEVENLABS_VOIX:-}
+      ELEVENLABS_MODELE: ${ELEVENLABS_MODELE:-}
     volumes:
       - donnees:/donnees
     healthcheck:

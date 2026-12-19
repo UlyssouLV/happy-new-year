@@ -34,6 +34,25 @@ const MIGRATIONS = [
     validee_le TEXT NOT NULL
   );
   `,
+  `
+  -- La voix de travail et le texte qu'elle lit : s'il diffère de celui de la lettre, elle est périmée.
+  CREATE TABLE voix (
+    ami_id INTEGER PRIMARY KEY REFERENCES amis(id) ON DELETE CASCADE,
+    texte TEXT NOT NULL,
+    fichier TEXT NOT NULL,
+    mots TEXT NOT NULL
+  );
+  -- Une copie validée a désormais toujours sa voix : celles d'avant sont à revalider.
+  DROP TABLE copies_validees;
+  CREATE TABLE copies_validees (
+    ami_id INTEGER PRIMARY KEY REFERENCES amis(id) ON DELETE CASCADE,
+    texte TEXT NOT NULL,
+    fichier_voix TEXT NOT NULL,
+    mots TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    validee_le TEXT NOT NULL
+  );
+  `,
 ];
 
 function ouvrir() {

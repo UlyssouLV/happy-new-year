@@ -48,6 +48,12 @@ L’administration est sur <http://localhost:3000/admin>. Si le port 3000 est pr
 
 Les lettres vivent dans le volume Docker `happy-new-year_donnees`, hors du dépôt. `docker compose down` les conserve ; `docker compose down --volumes` les **efface**.
 
+Pour générer la voix, renseigner `ELEVENLABS_CLE` et `ELEVENLABS_VOIX` dans `.env`. Avant de changer de modèle (`ELEVENLABS_MODELE`), vérifier qu’il lit bien une lettre ; l’essai consomme des crédits et dépose les sons à écouter dans le dossier indiqué :
+
+```sh
+cd application && node --env-file=../.env scripts/verifier-voix.ts data/essais eleven_multilingual_v2
+```
+
 Pour développer sans Docker, avec Node 24 :
 
 ```sh

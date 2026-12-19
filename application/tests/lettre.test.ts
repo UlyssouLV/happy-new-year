@@ -22,6 +22,13 @@ const enregistrer = (texte: string, revision: number, options = {}) =>
 
 const valider = (revision: number) => admin.envoyer("POST", `/api/admin/amis/${ami.id}/lettre/validation`, { revision });
 
+/** Génère la voix puis valide. La génération compte comme une modification : elle augmente la révision de 1. */
+async function genererEtValider(revision: number, options = {}) {
+  const voix = await admin.envoyer("POST", `/api/admin/amis/${ami.id}/voix`, { revision, ...options });
+  expect(voix.status).toBe(200);
+  return valider(revision + 1);
+}
+
 /** Ce que reçoit l'ami, sans cookie. */
 const lire = () => app.visiteur().page(ami.chemin);
 
@@ -61,7 +68,7 @@ test("un onglet resté ouvert n'écrase pas un texte plus récent", async () => 
 
 test("avant l'ouverture, l'ami voit la date d'ouverture et rien de la lettre", async () => {
   await enregistrer("Un secret bien gardé", 0);
-  await valider(1);
+  expect((await genererEtValider(1)).status).toBe(200);
   app.regler("2026-12-25T09:59:59Z");
   const { statut, html } = await lire();
   expect(statut).toBe(200);
@@ -72,7 +79,7 @@ test("avant l'ouverture, l'ami voit la date d'ouverture et rien de la lettre", a
 
 test("à l'ouverture, l'ami lit sa lettre", async () => {
   await enregistrer("Un secret bien gardé", 0);
-  await valider(1);
+  expect((await genererEtValider(1)).status).toBe(200);
   app.regler(OUVERTURE);
   expect((await lire()).html).toContain("Un secret bien gardé");
 });
@@ -117,14 +124,14 @@ test("on ne valide que le texte que l'on a sous les yeux", async () => {
 
 test("avant l'ouverture, modifier une lettre validée la repasse en brouillon", async () => {
   await enregistrer("Texte validé", 0);
-  await valider(1);
+  expect((await genererEtValider(1)).status).toBe(200);
   expect(await etatAffiche()).toBe("validee");
 
   // Enregistrer sans rien changer n'annule rien.
-  expect((await enregistrer("Texte validé", 1)).status).toBe(200);
+  expect((await enregistrer("Texte validé", 2)).status).toBe(200);
   expect(await etatAffiche()).toBe("validee");
 
-  expect((await enregistrer("Texte repris", 1)).status).toBe(200);
+  expect((await enregistrer("Texte repris", 2)).status).toBe(200);
   expect(await etatAffiche()).toBe("brouillon");
   // La validation est annulée : l'ancienne copie ne s'ouvre pas non plus.
   app.regler(APRES_OUVERTURE);
@@ -135,23 +142,23 @@ test("avant l'ouverture, modifier une lettre validée la repasse en brouillon", 
 
 test("après l'ouverture, corriger demande une confirmation et l'ami garde la copie précédente", async () => {
   await enregistrer("Texte validé", 0);
-  await valider(1);
+  expect((await genererEtValider(1)).status).toBe(200);
   app.regler(APRES_OUVERTURE);
 
-  const refus = await enregistrer("Texte corrigé", 1);
+  const refus = await enregistrer("Texte corrigé", 2);
   expect(refus.status).toBe(409);
   expect((await refus.json()).code).toBe("confirmation");
   expect(await texteRetrouve()).toBe("Texte validé");
 
-  expect((await enregistrer("Texte corrigé", 1, { confirmer: true })).status).toBe(200);
+  expect((await enregistrer("Texte corrigé", 2, { confirmer: true })).status).toBe(200);
   expect(await etatAffiche()).toBe("correction");
   let vue = (await lire()).html;
   expect(vue).toContain("Texte validé");
   expect(vue).not.toContain("Texte corrigé");
 
   // La correction est en cours : la suite ne redemande rien.
-  expect((await enregistrer("Texte corrigé deux fois", 2)).status).toBe(200);
-  expect((await valider(3)).status).toBe(200);
+  expect((await enregistrer("Texte corrigé deux fois", 3)).status).toBe(200);
+  expect((await genererEtValider(4)).status).toBe(200);
   vue = (await lire()).html;
   expect(vue).toContain("Texte corrigé deux fois");
   expect(vue).not.toContain("Texte validé");
@@ -170,7 +177,7 @@ test("un lien faux affiche une page neutre, la même pour tous", async () => {
 
 test("l'aperçu du lien dit seulement « Une lettre pour toi », sans indexation ni fuite d'adresse", async () => {
   await enregistrer("Un secret bien gardé", 0);
-  await valider(1);
+  expect((await genererEtValider(1)).status).toBe(200);
   for (const heure of ["2026-12-25T09:00:00Z", APRES_OUVERTURE]) {
     app.regler(heure);
     const { html, entetes } = await lire();
@@ -188,11 +195,11 @@ test("l'aperçu du lien dit seulement « Une lettre pour toi », sans indexation
 
 test("chaque ami ne lit que sa lettre", async () => {
   await enregistrer("Pour Camille", 0);
-  await valider(1);
+  expect((await genererEtValider(1)).status).toBe(200);
   const camille = ami;
   ami = await ajouter("Noé");
   await enregistrer("Pour Noé", 0);
-  await valider(1);
+  expect((await genererEtValider(1)).status).toBe(200);
   app.regler(APRES_OUVERTURE);
   expect((await lire()).html).toContain("Pour Noé");
   expect((await lire()).html).not.toContain("Pour Camille");

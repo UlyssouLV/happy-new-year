@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
@@ -38,14 +38,13 @@ async function ecrire(texte: string) {
   const ajout = await admin.envoyer("POST", "/api/admin/amis", { prenom: "Camille", numero: "0639980001" });
   const { id, lien } = await ajout.json();
   await admin.envoyer("PUT", `/api/admin/amis/${id}/lettre`, { texte, revision: 0 });
-  await admin.envoyer("POST", `/api/admin/amis/${id}/lettre/validation`, { revision: 1 });
+  await admin.envoyer("POST", `/api/admin/amis/${id}/voix`, { revision: 1 });
+  await admin.envoyer("POST", `/api/admin/amis/${id}/lettre/validation`, { revision: 2 });
   return new URL(lien).pathname;
 }
 
 test("une sauvegarde faite pendant que l'application tourne se restaure à part, lettre et fichiers compris", async () => {
   const chemin = await ecrire("Chère Camille, l’été à Sète.");
-  mkdirSync(path.join(app.donnees, "voix"));
-  writeFileSync(path.join(app.donnees, "voix", "1.mp3"), "du son");
 
   sauvegarder();
   const [nom, ...autres] = readdirSync(sauvegardes);
@@ -54,10 +53,11 @@ test("une sauvegarde faite pendant que l'application tourne se restaure à part,
   const restauree = await Application.demarrer(APRES_OUVERTURE, { DOSSIER_DONNEES: path.join(sauvegardes, nom) });
   try {
     expect((await restauree.visiteur().page(chemin)).html).toContain("Chère Camille, l’été à Sète.");
+    const voix = await restauree.visiteur().requete(`${chemin}/voix`);
+    expect(await voix.text()).toBe("son de : Chère Camille, l’été à Sète.");
   } finally {
     await restauree.nettoyer();
   }
-  expect(readFileSync(path.join(sauvegardes, nom, "voix", "1.mp3"), "utf8")).toBe("du son");
 });
 
 test("les sauvegardes de plus de 14 jours sont supprimées, et rien d'autre", () => {

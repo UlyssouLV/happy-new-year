@@ -110,6 +110,10 @@ button.discret {
   color: var(--accent);
 }
 
+audio {
+  width: 100%;
+}
+
 .etat {
   padding: 0.15rem 0.5rem;
   border-radius: 4px;
@@ -118,7 +122,8 @@ button.discret {
   white-space: nowrap;
 }
 
-.etat[data-etat="validee"] {
+.etat[data-etat="validee"],
+.etat[data-voix="a-jour"] {
   background: #d5e8dc;
 }
 

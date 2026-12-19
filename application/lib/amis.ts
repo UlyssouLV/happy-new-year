@@ -3,11 +3,25 @@ import parsePhoneNumber from "libphonenumber-js";
 import { type Corps, Refus } from "./api";
 import { base } from "./base";
 import { config } from "./config";
+import { effacerVoixInutiles } from "./fichiers-voix";
 
 /** Où en est la lettre : jamais validée, validée, ou validée puis reprise après l'ouverture. */
 export type Etat = "brouillon" | "validee" | "correction";
 
-type Ligne = { id: number; prenom: string; numero: string; jeton: string; texte: string; revision: number; etat: Etat };
+/** La voix lit-elle le texte actuel ? */
+export type EtatVoix = "absente" | "a-jour" | "perimee";
+
+type Ligne = {
+  id: number;
+  prenom: string;
+  numero: string;
+  jeton: string;
+  texte: string;
+  revision: number;
+  etat: Etat;
+  etatVoix: EtatVoix;
+  fichierVoix: string | null;
+};
 
 const SELECTION = `
   SELECT amis.*, lettres.texte, lettres.revision,
@@ -15,9 +29,16 @@ const SELECTION = `
       WHEN copies_validees.revision IS NULL THEN 'brouillon'
       WHEN copies_validees.revision = lettres.revision THEN 'validee'
       ELSE 'correction'
-    END AS etat
+    END AS etat,
+    CASE
+      WHEN voix.texte IS NULL THEN 'absente'
+      WHEN voix.texte = lettres.texte THEN 'a-jour'
+      ELSE 'perimee'
+    END AS etatVoix,
+    voix.fichier AS fichierVoix
   FROM amis
   JOIN lettres ON lettres.ami_id = amis.id
+  LEFT JOIN voix ON voix.ami_id = amis.id
   LEFT JOIN copies_validees ON copies_validees.ami_id = amis.id`;
 
 const presenter = ({ jeton, ...ami }: Ligne) => ({
@@ -77,8 +98,9 @@ export function modifierAmi(id: number, corps: Corps): Ami {
   return exigerAmi(id);
 }
 
-/** Retire l'ami, sa lettre et sa copie validée. Son lien ne mène plus nulle part. */
+/** Retire l'ami, sa lettre, sa voix et sa copie validée. Son lien ne mène plus nulle part. */
 export function retirerAmi(id: number) {
   exigerAmi(id);
   base().prepare("DELETE FROM amis WHERE id = ?").run(id);
+  effacerVoixInutiles();
 }

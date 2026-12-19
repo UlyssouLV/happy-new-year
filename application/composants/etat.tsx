@@ -1,4 +1,4 @@
-import type { Etat } from "@/lib/amis";
+import type { Etat, EtatVoix as Voix } from "@/lib/amis";
 
 const LIBELLES: Record<Etat, string> = {
   brouillon: "Brouillon, à valider",
@@ -10,6 +10,20 @@ export function EtatLettre({ etat }: { etat: Etat }) {
   return (
     <span className="etat" data-etat={etat}>
       {LIBELLES[etat]}
+    </span>
+  );
+}
+
+const LIBELLES_VOIX: Record<Voix, string> = {
+  absente: "À générer",
+  "a-jour": "À jour",
+  perimee: "Périmée : le texte a changé",
+};
+
+export function EtatVoix({ etat }: { etat: Voix }) {
+  return (
+    <span className="etat" data-voix={etat}>
+      {LIBELLES_VOIX[etat]}
     </span>
   );
 }

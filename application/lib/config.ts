@@ -1,4 +1,5 @@
 import path from "node:path";
+import { MODELE_PAR_DEFAUT } from "./elevenlabs";
 
 const LONGUEUR_MOT_DE_PASSE = 12;
 
@@ -23,5 +24,11 @@ export function config() {
     ouverture,
     urlPublique: new URL(urlPublique).origin,
     dossierDonnees: process.env.DOSSIER_DONNEES || path.join(process.cwd(), "data"),
+    // Vides, l'application marche : seule la génération de la voix les réclame.
+    elevenlabs: {
+      cle: process.env.ELEVENLABS_CLE ?? "",
+      voix: process.env.ELEVENLABS_VOIX ?? "",
+      modele: process.env.ELEVENLABS_MODELE || MODELE_PAR_DEFAUT,
+    },
   };
 }

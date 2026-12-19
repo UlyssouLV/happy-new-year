@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { FauxElevenLabs } from "./elevenlabs";
 
 const racine = path.resolve(import.meta.dirname, "..");
 
@@ -56,6 +57,8 @@ export class Visiteur {
 /** L'application livrée, avec un dossier de données temporaire et une horloge réglable. */
 export class Application {
   url = "";
+  readonly elevenlabs = new FauxElevenLabs();
+  private urlElevenLabs = "";
   private dossier = mkdtempSync(path.join(tmpdir(), "lettre-"));
   private processus?: ChildProcess;
 
@@ -64,6 +67,7 @@ export class Application {
   static async demarrer(maintenant = AVANT_OUVERTURE, config: Record<string, string> = {}) {
     const app = new Application(config);
     app.regler(maintenant);
+    app.urlElevenLabs = await app.elevenlabs.lancer();
     await app.lancer();
     return app;
   }
@@ -96,6 +100,10 @@ export class Application {
           HORLOGE_FICHIER: this.horloge,
           ADMIN_MOT_DE_PASSE: MOT_DE_PASSE,
           URL_PUBLIQUE: "https://lettre.example",
+          ELEVENLABS_URL: this.urlElevenLabs,
+          ELEVENLABS_CLE: "cle-de-test",
+          ELEVENLABS_VOIX: "voix-de-test",
+          ELEVENLABS_MODELE: "modele-de-test",
           ...this.config,
         },
       },
@@ -136,6 +144,7 @@ export class Application {
 
   async nettoyer() {
     await this.arreter();
+    this.elevenlabs.arreter();
     rmSync(this.dossier, { recursive: true, force: true });
   }
 

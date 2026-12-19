@@ -35,6 +35,8 @@ incus exec <conteneur> -- nano /opt/happy-new-year/code/.env
 incus exec <conteneur> --cwd /opt/happy-new-year/code -- docker compose up -d --wait
 ```
 
+La clé ElevenLabs et l'identifiant de la voix s'y ajoutent de la même façon : `ELEVENLABS_CLE` et `ELEVENLABS_VOIX`, voir `.env.example`.
+
 ## Préparer un serveur
 
 ```sh
