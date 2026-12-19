@@ -61,8 +61,11 @@ cp .env.example application/.env
 cd application
 npm ci
 npm run dev      # les données vont dans application/data/, ignoré par git
-npm test         # construit l’application, puis la teste par ses requêtes HTTP
+npx playwright-core install --only-shell chromium   # une fois : le navigateur des tests
+npm test         # construit l’application, puis la teste par ses requêtes HTTP et dans ce navigateur
 ```
+
+`NAVIGATEUR=webkit npx vitest run tests/lecture.test.ts` rejoue la lecture dans le moteur de l’iPhone (après `npx playwright-core install webkit`).
 
 ## Mettre en ligne
 

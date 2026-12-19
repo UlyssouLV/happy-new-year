@@ -253,3 +253,18 @@ test("la voix se lit par morceaux, comme le demande Safari", async () => {
   }
   expect((await entendre({ headers: { range: "bytes=16-" } })).status).toBe(416);
 });
+
+test("une page ouverte avant une correction ne reçoit jamais une voix qui n'est plus celle de son texte", async () => {
+  await enregistrer("Chère Camille", 0);
+  const { fichierVoix: ancienne } = await (await generer(1)).json();
+  await valider(2);
+  app.regler(APRES_OUVERTURE);
+  const demander = (fichier: string) => app.visiteur().requete(`${ami.chemin}/voix?fichier=${fichier}`);
+  expect((await demander(ancienne)).status).toBe(200);
+
+  const { fichierVoix: nouvelle } = await (await generer(2, { confirmer: true })).json();
+  expect((await demander(nouvelle)).status).toBe(404); // pas encore validée
+  await valider(3);
+  expect((await demander(ancienne)).status).toBe(404);
+  expect((await demander(nouvelle)).status).toBe(200);
+});

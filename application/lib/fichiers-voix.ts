@@ -23,8 +23,14 @@ export function effacerVoixInutiles() {
   }
 }
 
-/** Sert un son, entier ou par morceaux : Safari refuse de lire un son qui ne se demande pas par morceaux. */
+/**
+ * Sert un son, entier ou par morceaux : Safari refuse de lire un son qui ne se demande pas par morceaux.
+ * Une page qui demande un `fichier` remplacé depuis ne reçoit rien : son texte ne suivrait plus la voix.
+ */
 export function servirVoix(requete: Request, fichier: string): Response {
+  const voulu = new URL(requete.url).searchParams.get("fichier");
+  if (voulu && voulu !== fichier) return new Response(null, { status: 404 });
+
   const son = readFileSync(path.join(dossier(), fichier));
   const entetes = { "content-type": "audio/mpeg", "accept-ranges": "bytes", "cache-control": "private, no-store" };
 

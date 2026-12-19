@@ -131,6 +131,13 @@ export function EditeurLettre({ ami }: { ami: Pick<Ami, "id" | "texte"> & Resume
           src={`/api/admin/amis/${ami.id}/voix?fichier=${fichierVoix}`}
         />
       )}
+      {etatVoix === "a-jour" && !modifie && (
+        <p>
+          <a href={`/admin/amis/${ami.id}/apercu`} target="_blank">
+            Voir l’aperçu
+          </a>
+        </p>
+      )}
     </section>
   );
 }

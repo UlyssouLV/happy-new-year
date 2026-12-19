@@ -21,5 +21,6 @@ jobs:
           cache: npm
           cache-dependency-path: application/package-lock.json
       - run: npm ci
+      - run: npx playwright-core install --with-deps --only-shell chromium
       - run: npm run types
       - run: npm test

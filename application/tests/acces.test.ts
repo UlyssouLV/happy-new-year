@@ -8,7 +8,7 @@ beforeEach(async () => {
 afterEach(() => app.nettoyer());
 
 test("sans session, les pages d'administration renvoient à la connexion", async () => {
-  for (const chemin of ["/admin", "/admin/amis/1"]) {
+  for (const chemin of ["/admin", "/admin/amis/1", "/admin/amis/1/apercu"]) {
     const reponse = await app.visiteur().requete(chemin);
     expect(reponse.status, chemin).toBe(307);
     expect(reponse.headers.get("location"), chemin).toBe("/admin/connexion");

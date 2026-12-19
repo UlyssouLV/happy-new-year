@@ -3,6 +3,7 @@ import { type Corps, Refus } from "./api";
 import { base } from "./base";
 import { config } from "./config";
 import { maintenant } from "./horloge";
+import type { Mot } from "./mots";
 
 export const estOuverte = () => maintenant() >= config().ouverture;
 
@@ -78,19 +79,39 @@ export function validerLettre(id: number, { revision }: Corps) {
     .immediate();
 }
 
+/** Ce qu'il faut pour écouter une lettre : son texte, le son, et l'heure de chaque mot. */
+export type LettreLue = { texte: string; fichierVoix: string; mots: Mot[] };
+
+const presenterLue = (ligne: unknown): LettreLue | undefined => {
+  const lue = ligne as (Omit<LettreLue, "mots"> & { mots: string }) | undefined;
+  return lue && { ...lue, mots: JSON.parse(lue.mots) };
+};
+
+/** La lettre de travail, telle que l'ami la recevrait si elle était validée. Rien si sa voix manque ou est périmée. */
+export function apercevoirLettre(id: number): LettreLue | undefined {
+  return presenterLue(
+    base()
+      .prepare(
+        `SELECT voix.texte, voix.fichier AS fichierVoix, voix.mots
+         FROM voix JOIN lettres USING (ami_id) WHERE ami_id = ? AND voix.texte = lettres.texte`,
+      )
+      .get(id),
+  );
+}
+
 export type LettreRecue =
   | { etat: "inconnue" }
   | { etat: "attente"; ouverture: Date }
   | { etat: "en-preparation" }
-  | { etat: "ouverte"; texte: string; fichierVoix: string };
+  | ({ etat: "ouverte" } & LettreLue);
 
 /** Tout ce que le lien personnel peut révéler, maintenant. Ni le texte ni la voix ne sont lus avant l'heure. */
 export function recevoirLettre(jeton: string): LettreRecue {
   const ami = base().prepare("SELECT id FROM amis WHERE jeton = ?").get(jeton) as { id: number } | undefined;
   if (!ami) return { etat: "inconnue" };
   if (!estOuverte()) return { etat: "attente", ouverture: config().ouverture };
-  const copie = base().prepare("SELECT texte, fichier_voix AS fichierVoix FROM copies_validees WHERE ami_id = ?").get(ami.id) as
-    | { texte: string; fichierVoix: string }
-    | undefined;
+  const copie = presenterLue(
+    base().prepare("SELECT texte, fichier_voix AS fichierVoix, mots FROM copies_validees WHERE ami_id = ?").get(ami.id),
+  );
   return copie ? { etat: "ouverte", ...copie } : { etat: "en-preparation" };
 }

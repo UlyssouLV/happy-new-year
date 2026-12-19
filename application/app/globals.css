@@ -1,4 +1,4 @@
-/* Mise en forme d'attente : l'ambiance de la page de l'ami se choisit sur maquettes (ticket #4). */
+/* L'administration et la page neutre. La page de l'ami a sa propre feuille : composants/page-ami.css. */
 :root {
   color-scheme: light;
   --encre: #26231f;
@@ -19,16 +19,11 @@ body {
   font: 1rem/1.5 system-ui, sans-serif;
 }
 
-.page-ami {
+.neutre {
   max-width: 38rem;
   margin: 0 auto;
   padding: 15vh 1.5rem 4rem;
   font: 1.2rem/1.7 Georgia, "Times New Roman", serif;
-}
-
-.lettre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 
 .admin {
