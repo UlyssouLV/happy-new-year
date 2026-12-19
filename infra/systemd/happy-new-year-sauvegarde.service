@@ -1,0 +1,10 @@
+[Unit]
+Description=Sauvegarde de Happy New Year
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/happy-new-year/code
+# Un conteneur à part : la sauvegarde part même si l'application est arrêtée.
+ExecStart=/usr/bin/docker compose run --rm --no-deps -T application node scripts/sauvegarder.ts /sauvegardes

@@ -58,6 +58,10 @@ npm run dev      # les données vont dans application/data/, ignoré par git
 npm test         # construit l’application, puis la teste par ses requêtes HTTP
 ```
 
+## Mettre en ligne
+
+`./scripts/livrer.sh` livre une nouvelle version sans toucher aux données. La préparation du serveur, les sauvegardes et leur restauration sont dans [`infra/`](infra/README.md).
+
 ## Développement
 
 Le travail avance par versions, décrites dans la [feuille de route](docs/dev/feuille-de-route/feuille-de-route-dev.md). Le vocabulaire du projet est dans le [glossaire](docs/glossaire.md), et le cycle de travail dans [AGENTS.md](AGENTS.md).

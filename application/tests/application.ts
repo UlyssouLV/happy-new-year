@@ -68,8 +68,12 @@ export class Application {
     return app;
   }
 
-  private get horloge() {
+  get horloge() {
     return path.join(this.dossier, "horloge");
+  }
+
+  get donnees() {
+    return path.join(this.dossier, "donnees");
   }
 
   regler(maintenant: string) {
@@ -88,7 +92,7 @@ export class Application {
           HOME: process.env.HOME,
           NODE_ENV: "production",
           NEXT_TELEMETRY_DISABLED: "1",
-          DOSSIER_DONNEES: path.join(this.dossier, "donnees"),
+          DOSSIER_DONNEES: this.donnees,
           HORLOGE_FICHIER: this.horloge,
           ADMIN_MOT_DE_PASSE: MOT_DE_PASSE,
           URL_PUBLIQUE: "https://lettre.example",

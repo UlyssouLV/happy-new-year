@@ -1,0 +1,24 @@
+# S'ajoute à compose.yaml sur le serveur : l'entrée web en HTTPS et le dossier des sauvegardes.
+services:
+  application:
+    volumes:
+      # Monté depuis l'hôte : les sauvegardes survivent au conteneur.
+      - /srv/happy-new-year/sauvegardes:/sauvegardes
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    # Les connexions arrivent par 127.0.0.1 : un réseau Docker cacherait cette origine.
+    network_mode: host
+    depends_on:
+      - application
+    environment:
+      URL_PUBLIQUE: ${URL_PUBLIQUE:?à renseigner dans .env}
+      PORT_LOCAL: ${PORT_LOCAL:-3000}
+    volumes:
+      # Le dossier, et non le fichier : un rechargement lit ainsi le fichier remplacé.
+      - ./infra/caddy:/etc/caddy:ro
+      - certificats:/data
+
+volumes:
+  certificats:

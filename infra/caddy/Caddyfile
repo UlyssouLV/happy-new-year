@@ -1,0 +1,26 @@
+{
+	# Rien n'est ouvert sur le réseau : l'entrée web partagée arrive par la boucle locale.
+	default_bind 127.0.0.1
+	servers {
+		# Pas de HTTP/3 : l'entrée web partagée ne passe que du TCP.
+		protocols h1 h2
+		# L'entrée web partagée écrit la vraie adresse du visiteur, qui sert à limiter les essais de connexion.
+		listener_wrappers {
+			proxy_protocol {
+				allow 127.0.0.1/32
+			}
+			tls
+		}
+	}
+	# Une erreur y serait notée avec son adresse, donc avec le lien personnel d'un ami.
+	log {
+		exclude http.log.error
+	}
+}
+
+{$URL_PUBLIQUE} {
+	# Pendant une livraison, une requête attend le retour de l'application au lieu d'échouer.
+	reverse_proxy 127.0.0.1:{$PORT_LOCAL} {
+		lb_try_duration 30s
+	}
+}
