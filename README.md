@@ -4,22 +4,22 @@
 
 <!-- sync:avancement-feuille-de-route -->
 <p align="center">
-  <a href="docs/dev/feuille-de-route/feuille-de-route-dev.md"><img src="docs/img/avancement-feuille-de-route.svg" alt="Feuille de route : 0 % (0 versions livrées sur 2, 2 restantes)" width="760" /></a>
+  <a href="docs/dev/feuille-de-route/feuille-de-route-dev.md"><img src="docs/img/avancement-feuille-de-route.svg" alt="Feuille de route : 50 % (1 versions livrées sur 2, 1 restantes)" width="760" /></a>
 </p>
 <p align="center">
   <b>Ouvrable maintenant</b><br />
-  La lettre <i>(Prochaine)</i>
+  L’interview <i>(Prochaine)</i>
 </p>
 <p align="center">
   <a href="docs/dev/feuille-de-route/feuille-de-route-dev.md"><img src="https://img.shields.io/badge/ouvrables-1-1b6b3a?style=for-the-badge" alt="1 versions ouvrables" /></a>
-  <a href="docs/dev/feuille-de-route/feuille-de-route-dev.md"><img src="https://img.shields.io/badge/bloqu%C3%A9es-1-1e3a5f?style=for-the-badge" alt="1 versions bloquées" /></a>
+  <a href="docs/dev/feuille-de-route/feuille-de-route-dev.md"><img src="https://img.shields.io/badge/bloqu%C3%A9es-0-1e3a5f?style=for-the-badge" alt="0 versions bloquées" /></a>
   <a href="docs/dev/feuille-de-route/feuille-de-route-dev.md"><img src="https://img.shields.io/badge/feuille_de_route-%E2%86%92-0f2338?style=for-the-badge" alt="Toute la feuille de route" /></a>
 </p>
 <!-- /sync:avancement-feuille-de-route -->
 
 Une petite application web, hébergée sur un serveur personnel, pour quelques amis proches à la veille de 2027 : la dernière année d’études et l’entrée dans la vie active.
 
-> Le projet est en construction : aucune version n’est encore livrée.
+> La lettre est prête (version 0.1.0). L’interview reste à construire.
 
 ## Ce que vivra un ami
 
@@ -35,9 +35,48 @@ Ce dépôt est public et ne contient que du code. Les lettres, les voix, les vid
 - L’auteur du projet peut voir les réponses. Les autres amis ne les voient pas.
 - Chacun en est informé avant d’allumer sa caméra et peut demander la suppression de ses réponses.
 
-## Technique prévue
+## Démarrer l’application
 
-Une application TypeScript, une base SQLite et Whisper pour la transcription, le tout sous Docker. Les instructions de démarrage arriveront avec la première version.
+Une application Next.js en TypeScript et une base SQLite, sous Docker. Le code est dans [`application/`](application/).
+
+```sh
+cp .env.example .env     # puis choisir ADMIN_MOT_DE_PASSE (12 caractères au moins)
+docker compose up --build
+```
+
+L’administration est sur <http://localhost:3000/admin>. Si le port 3000 est pris, `PORT_LOCAL=3100` dans `.env` en choisit un autre ; reporter ce port dans `URL_PUBLIQUE`, qui sert à fabriquer les liens des amis.
+
+Les lettres vivent dans le volume Docker `happy-new-year_donnees`, hors du dépôt. `docker compose down` les conserve ; `docker compose down --volumes` les **efface**.
+
+Les photos ancrées sur les mots (JPEG, PNG, WebP ou HEIC, 40 Mo au plus) sont réduites et gardées dans ce même volume, sans leurs métadonnées ni leur lieu de prise de vue.
+
+Pour générer la voix, renseigner `ELEVENLABS_CLE` et `ELEVENLABS_VOIX` dans `.env`. Avant de changer de modèle (`ELEVENLABS_MODELE`), vérifier qu’il lit bien une lettre ; l’essai consomme des crédits et dépose les sons à écouter dans le dossier indiqué :
+
+```sh
+cd application && node --env-file=../.env scripts/verifier-voix.ts data/essais eleven_multilingual_v2
+```
+
+Les messages WhatsApp partent d’un second processus, `expediteur`. Dans l’administration, « Relier WhatsApp » affiche un QR code à scanner avec le téléphone de l’auteur. **Une fois le compte relié, les messages partent vraiment, à l’heure du tableau.** La session reste dans le volume Docker, hors des sauvegardes ; le choix de la bibliothèque est dans l’[ADR 0001](docs/adr/0001-whatsapp-par-une-bibliotheque-non-officielle.md).
+
+Le tableau suit chaque message (envoyé, distribué, lu) et note la première ouverture de la lettre ; le nombre et la durée des écoutes ne sont pas enregistrés. Un ami qui a désactivé ses confirmations de lecture reste à « Distribué ». Si WhatsApp se déconnecte ou si un envoi finit mal, **la file se suspend** et toute l’administration l’affiche : régler le problème, ou toucher « Envoyer moi-même » sur la fiche de l’ami, puis « Reprendre la file ».
+
+Pour développer sans Docker, avec Node 24 :
+
+```sh
+cp .env.example application/.env
+cd application
+npm ci
+npm run dev      # les données vont dans application/data/, ignoré par git
+node --env-file=.env expediteur/principal.ts   # dans un autre terminal, pour WhatsApp
+npx playwright-core install --only-shell chromium   # une fois : le navigateur des tests
+npm test         # construit l’application, puis la teste par ses requêtes HTTP et dans ce navigateur
+```
+
+`NAVIGATEUR=webkit npx vitest run tests/lecture.test.ts` rejoue la lecture dans le moteur de l’iPhone (après `npx playwright-core install webkit`).
+
+## Mettre en ligne
+
+`./scripts/livrer.sh` livre une nouvelle version sans toucher aux données. La préparation du serveur, les sauvegardes et leur restauration sont dans [`infra/`](infra/README.md).
 
 ## Développement
 

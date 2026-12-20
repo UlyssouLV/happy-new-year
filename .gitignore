@@ -22,3 +22,9 @@ __pycache__/
 .DS_Store
 node_modules/
 dist/
+
+# Application
+data/
+.next/
+next-env.d.ts
+*.tsbuildinfo

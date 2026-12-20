@@ -1,0 +1,43 @@
+name: happy-new-year
+
+services:
+  application:
+    build: ./application
+    init: true
+    restart: unless-stopped
+    # Visible de cette machine seulement ; le HTTPS public passe par une entrée web placée devant.
+    ports:
+      - "127.0.0.1:${PORT_LOCAL:-3000}:3000"
+    environment: &environnement
+      ADMIN_MOT_DE_PASSE: ${ADMIN_MOT_DE_PASSE:?à renseigner dans .env, voir .env.example}
+      URL_PUBLIQUE: ${URL_PUBLIQUE:-http://localhost:3000}
+      OUVERTURE: ${OUVERTURE:-2026-12-25T11:00:00+01:00}
+      ELEVENLABS_CLE: ${ELEVENLABS_CLE:-}
+      ELEVENLABS_VOIX: ${ELEVENLABS_VOIX:-}
+      ELEVENLABS_MODELE: ${ELEVENLABS_MODELE:-}
+    volumes:
+      - donnees:/donnees
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/admin/connexion').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      start_interval: 1s
+
+  # Tient la session WhatsApp et envoie les messages. Un seul exemplaire : deux se disputeraient le compte.
+  expediteur:
+    build: ./application
+    init: true
+    restart: unless-stopped
+    command: ["node", "expediteur/principal.ts"]
+    # Un envoi en cours attend sa réponse avant l'arrêt ; coupé net, il deviendrait « incertain ».
+    stop_grace_period: 2m
+    depends_on:
+      application:
+        condition: service_healthy
+    environment: *environnement
+    volumes:
+      - donnees:/donnees
+
+volumes:
+  donnees:

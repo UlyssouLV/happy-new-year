@@ -2,29 +2,11 @@
 
 ## Déjà livré
 
-## Prochaine : La lettre
+- **0.1.0** — La lettre (`lettre`, [#1](https://github.com/UlyssouLV/happy-new-year/issues/1), [spec](../../specs/lettre.md)) : chaque ami a un lien personnel vers une lettre écrite pour lui, fermée jusqu’au 25 décembre 2026 à 11 h. Le texte s’écrit au rythme de la voix clonée de l’auteur et des photos apparaissent sur les mots choisis. L’administrateur écrit, génère la voix, place les photos, valide et programme les messages WhatsApp, puis suit chaque envoi jusqu’à la première ouverture ; une panne suspend la file.
+
+## Prochaine : L’interview
 
 **État.** Ouvrable.
-
-**Nom.** `lettre`
-
-**Type.** mineure
-
-**N° prévu.** **0.1.0**
-
-**Objectif.** Le 25 décembre 2026 à 11 h, chaque ami reçoit sur WhatsApp un lien personnel vers une lettre écrite pour lui. Il touche « Ouvrir ma lettre » : le texte s’écrit au rythme de la vraie voix de l’auteur, et des images apparaissent sur les mots choisis. L’administrateur gère ses amis, écrit chaque lettre, y ajoute sa voix, place les images, regarde l’aperçu, puis valide et programme l’envoi. L’application est en ligne et essayée sur de vrais téléphones le 23 décembre.
-
-**Bloquée par.** Aucune.
-
-**Hors périmètre.**
-
-- L’interview (version `interview`).
-- Plusieurs animations d’image : une seule, soignée.
-- Les appels téléphoniques.
-
-## Ensuite : L’interview
-
-**État.** Bloquée : il reste **lettre**.
 
 **Nom.** `interview`
 
