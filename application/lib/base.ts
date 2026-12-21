@@ -139,6 +139,14 @@ const MIGRATIONS = [
   ALTER TABLE videos ADD COLUMN taille_convertie INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE videos ADD COLUMN duree REAL NOT NULL DEFAULT 0;
   `,
+  `
+  -- La dernière installation automatique qui a échoué. Ce qui est en ligne se lit dans l'image : voir mises-a-jour.ts.
+  CREATE TABLE mise_a_jour_ratee (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    version TEXT NOT NULL,
+    ratee_le TEXT NOT NULL
+  );
+  `,
 ];
 
 function ouvrir() {

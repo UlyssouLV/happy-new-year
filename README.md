@@ -79,7 +79,7 @@ npm test         # construit l’application, puis la teste par ses requêtes HT
 
 ## Mettre en ligne
 
-`./scripts/livrer.sh` livre une nouvelle version sans toucher aux données. La préparation du serveur, les sauvegardes et leur restauration sont dans [`infra/`](infra/README.md).
+Le serveur installe seul chaque Release définitive, jamais pendant un envoi WhatsApp ni dans les 15 minutes qui le précèdent ; `./scripts/livrer.sh` reste le secours. Les données ne sont pas touchées. Les mises à jour, la préparation du serveur, les sauvegardes et leur restauration sont dans [`infra/`](infra/README.md).
 
 ## Développement
 

@@ -9,6 +9,12 @@ cd "$(dirname "$0")/.."
 chemins=(application infra compose.yaml compose.production.yaml)
 [ -z "$(git status --porcelain -- "${chemins[@]}")" ] || echo "Attention : des changements non commités partent aussi."
 
+# Le serveur n'installera seul qu'une Release plus récente que la dernière connue ici, même si ce dossier est plus ancien.
+git fetch --quiet --tags || echo "Attention : GitHub ne répond pas, la dernière Release connue ici est peut-être dépassée."
+derniere=$(git tag --list 'v*' --sort=version:refname | sed -nE '/^v[0-9]+\.[0-9]+\.[0-9]+$/p' | tail -n 1)
+derniere=${derniere:-v0.0.0}
+version=$(git describe --tags --match 'v*' --exclude '*-rc.*' --always --dirty)
+
 # Seulement ce que git connaît ou accepterait : ni .env, ni données, ni node_modules.
 git ls-files -z --cached --others --exclude-standard -- "${chemins[@]}" |
   while IFS= read -r -d '' fichier; do
@@ -18,5 +24,5 @@ git ls-files -z --cached --others --exclude-standard -- "${chemins[@]}" |
   ssh -T "$SERVEUR" "incus exec '$CONTENEUR' -- sh -c '
     rm -rf /opt/happy-new-year/arrivee && mkdir -p /opt/happy-new-year/arrivee &&
     tar -xz --no-same-owner -C /opt/happy-new-year/arrivee &&
-    exec bash /opt/happy-new-year/arrivee/infra/installer.sh'"
-echo "Version livrée."
+    exec bash /opt/happy-new-year/arrivee/infra/installer.sh $version $derniere'"
+echo "Version livrée : $version."

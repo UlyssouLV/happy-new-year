@@ -91,7 +91,7 @@ export class Application {
     renameSync(`${this.horloge}.neuve`, this.horloge);
   }
 
-  private get environnement(): NodeJS.ProcessEnv {
+  get environnement(): NodeJS.ProcessEnv {
     return {
       PATH: process.env.PATH,
       HOME: process.env.HOME,
