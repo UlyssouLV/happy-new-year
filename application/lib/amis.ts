@@ -111,7 +111,7 @@ export function modifierAmi(id: number, corps: Corps): Ami {
   return exigerAmi(id);
 }
 
-/** Retire l'ami, sa lettre, sa voix, ses images et sa copie validée. Son lien ne mène plus nulle part. */
+/** Retire l'ami, sa lettre, sa voix, ses images, ses pauses et sa copie validée. Son lien ne mène plus nulle part. */
 export function retirerAmi(id: number) {
   exigerAmi(id);
   base().prepare("DELETE FROM amis WHERE id = ?").run(id);

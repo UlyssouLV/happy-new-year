@@ -507,7 +507,10 @@ test("les amis inscrits avant l'arrivée des envois reçoivent chacun leur heure
   for (const prenom of ["Camille", "Alix", "Sacha"]) await ajouter(prenom);
   await app.arreter();
   const ancienne = new Database(path.join(app.donnees, "lettres.sqlite"));
-  ancienne.exec("DROP TABLE envois; DROP TABLE whatsapp; PRAGMA user_version = 3");
+  ancienne.exec(
+    `DROP TABLE envois; DROP TABLE whatsapp; DROP TABLE pauses; ALTER TABLE copies_validees DROP COLUMN pauses;
+     PRAGMA user_version = 3`,
+  );
   ancienne.close();
 
   await app.lancer();

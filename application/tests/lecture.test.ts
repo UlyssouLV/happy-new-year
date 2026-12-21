@@ -471,6 +471,186 @@ test("sur un téléphone couché, l'image reste visible à côté du texte", asy
   }
 });
 
+/** Pose une pause après chaque mot cité. Rend la révision, pour la validation. */
+async function poserPauses(pauses: [mot: string, duree: number][], revision = 2) {
+  for (const [mot, duree] of pauses) {
+    const position = TEXTE.indexOf(mot);
+    const reponse = await admin.envoyer("POST", `/api/admin/amis/${ami.id}/pauses`, { position, duree, revision });
+    expect(reponse.status).toBe(200);
+    ({ revision } = await reponse.json());
+  }
+  await admin.envoyer("POST", `/api/admin/amis/${ami.id}/lettre/validation`, { revision });
+}
+const finDe = (mot: string) => (TEXTE.indexOf(mot) + mot.length) / 10;
+const jusquA = (mot: string) => motsDits(TEXTE.indexOf(mot) / 10);
+
+/** Attend le silence qui suit un mot : la voix, arrêtée par la page, est à la fin de ce mot. */
+async function attendreSilence(page: Page, mot: string) {
+  await page.waitForFunction(
+    (fin) => {
+      const audio = document.querySelector("audio")!;
+      return audio.paused && audio.dataset.pauseDemandee && Math.abs(audio.currentTime - fin) < 0.05;
+    },
+    finDe(mot),
+    { polling: 20 },
+  );
+}
+/** Le silence tient : ni la voix ni le texte n'avancent pendant ce temps. */
+async function verifierSilence(page: Page, mot: string, duree: number) {
+  for (let ecoule = 0; ecoule < duree; ecoule += 200) {
+    const { instant, enPause, mots } = await relever(page);
+    expect(enPause).toBe(true);
+    expect(instant).toBeCloseTo(finDe(mot), 1);
+    expect(mots).toEqual(jusquA(mot));
+    await page.waitForTimeout(200);
+  }
+}
+/** Les arrêts et les reprises de la voix, datés par la page. */
+const noterVoix = (page: Page) =>
+  page.addInitScript(() => {
+    const notes: { type: string; quand: number }[] = [];
+    Object.assign(window, { notes });
+    for (const type of ["play", "pause"]) {
+      document.addEventListener(type, () => notes.push({ type, quand: performance.now() }), true);
+    }
+  });
+const dureeDuSilence = (page: Page) =>
+  page.evaluate(() => {
+    const { notes } = window as unknown as { notes: { type: string; quand: number }[] };
+    const arret = notes.findIndex(({ type }) => type === "pause");
+    return (notes[arret + 1].quand - notes[arret].quand) / 1000;
+  });
+
+test("pendant une pause, la voix se tait, le texte et l'image restent ; puis la voix reprend au mot suivant", async () => {
+  const [{ largeur }] = await ancrer("ri");
+  await poserPauses([["ri", 3.5]], 3); // plus long que le fondu de l'image
+  const page = await ouvrirLien(TELEPHONE, noterVoix);
+  await bouton(page, "Ouvrir ma lettre").click();
+  await attendreSilence(page, "ri");
+  expect(await imageVue(page)).toBe(largeur);
+  await verifierSilence(page, "ri", 600);
+  expect(await imageVue(page)).toBe(largeur);
+  // Rien ne signale la pause.
+  expect(await bouton(page, "Mettre en pause").isVisible()).toBe(true);
+
+  await attendreInstant(page, finDe("ri") + 0.5);
+  const duree = await dureeDuSilence(page);
+  expect(duree).toBeGreaterThanOrEqual(3.45);
+  expect(duree).toBeLessThan(4.2);
+  await verifierCalage(page);
+});
+
+test("le bouton pause arrête aussi le silence, qui reprend où il en était", async () => {
+  await poserPauses([["Camille,", 2]]);
+  const page = await ouvrirLien();
+  await bouton(page, "Ouvrir ma lettre").click();
+  await attendreSilence(page, "Camille,");
+  await page.waitForTimeout(800);
+  await bouton(page, "Mettre en pause").click();
+  await bouton(page, "Reprendre").waitFor();
+  await verifierSilence(page, "Camille,", 2400); // plus que ce qu'il restait de silence
+
+  const reprise = Date.now();
+  await bouton(page, "Reprendre").click();
+  await verifierSilence(page, "Camille,", 400);
+  await attendreInstant(page, finDe("Camille,") + 0.1);
+  expect(Date.now() - reprise).toBeLessThan(2000); // le silence n'a pas recommencé
+  await verifierCalage(page);
+});
+
+test("le silence s'achève même si le téléphone ne dessine plus", async () => {
+  await poserPauses([["Camille,", 1]]);
+  const page = await ouvrirLien(TELEPHONE, (page) =>
+    page.addInitScript(() => {
+      const dessiner = window.requestAnimationFrame.bind(window);
+      let gele = false;
+      window.requestAnimationFrame = (dessin) => (gele ? 0 : dessiner(dessin));
+      window.addEventListener("test:depart", () => (gele = true));
+    }),
+  );
+  await bouton(page, "Ouvrir ma lettre").click();
+  await attendreInstant(page, 0.3);
+  await page.evaluate(() => window.dispatchEvent(new Event("test:depart")));
+  await attendreSilence(page, "Camille,");
+  await attendreInstant(page, finDe("Camille,") + 0.5);
+  await verifierCalage(page, 0.6); // sans dessin, la page se relit quatre fois par seconde
+});
+
+test("deux pauses au même instant de la voix se suivent, la dernière avant la fin de la lettre", async () => {
+  // La voix ne dit pas le sapin : il a l'heure du mot d'avant.
+  app.elevenlabs.repondre = (texte) => {
+    const dit = [...texte.replace(" 🎄", "")];
+    return { corps: voixInventee(texte, sonMuet(dit.length / 10), dit) };
+  };
+  expect((await admin.envoyer("POST", `/api/admin/amis/${ami.id}/voix`, { revision: 2 })).status).toBe(200);
+  await poserPauses([["!", 1], ["🎄", 1]], 3);
+  const page = await ouvrirLien();
+  await bouton(page, "Ouvrir ma lettre").click();
+  await attendreInstant(page, 0.1);
+  await placer(page, finDe("!") - 0.4);
+  await attendreSilence(page, "!");
+  const sansSapin = MOTS.slice(0, -1).map(({ texte }) => texte);
+  expect((await relever(page)).mots).toEqual(sansSapin);
+  await expect.poll(async () => (await relever(page)).mots.at(-1), { timeout: 5_000 }).toBe("🎄");
+  expect(await bouton(page, "Mettre en pause").isVisible()).toBe(true); // encore dans la lecture
+  await bouton(page, "Revoir depuis le début").waitFor();
+  // Le texte complet ne montre rien des pauses.
+  expect(await texteComplet(page)).toEqual(MOTS.map(({ texte }) => texte));
+
+  await bouton(page, "Revoir depuis le début").click();
+  await bouton(page, "Mettre en pause").waitFor();
+  expect((await relever(page)).mots.length).toBeLessThan(3);
+});
+
+test("aller plus loin ou revenir en arrière dans la voix passe ou retrouve les pauses", async () => {
+  await poserPauses([["Camille,", 300]]);
+  const page = await ouvrirLien();
+  await bouton(page, "Ouvrir ma lettre").click();
+  await attendreSilence(page, "Camille,");
+  await placer(page, 4); // l'écran verrouillé du téléphone le permet
+  await attendreInstant(page, 4.3);
+  await verifierCalage(page);
+  await placer(page, 1);
+  await attendreSilence(page, "Camille,");
+  await verifierSilence(page, "Camille,", 400);
+});
+
+test("l'administrateur touche un mot pour y poser une pause, la voit dans l'aperçu, puis la change et la retire", async () => {
+  const page = await ouvrirAdministration(`/admin/amis/${ami.id}`);
+  const marques = () => page.locator(".mots button[data-pause]").allInnerTexts();
+  const duree = page.getByLabel("Pause après ce mot");
+
+  await bouton(page, "Sète.").click();
+  await duree.fill("1.5");
+  await bouton(page, "Ajouter la pause").click();
+  await page.getByText("Pause placée").waitFor();
+  expect(await marques()).toEqual(["Sète."]);
+
+  await bouton(page, "Déplacer la pause").click();
+  await bouton(page, "Camille,").click();
+  await page.getByText("Pause déplacée").waitFor();
+  expect(await marques()).toEqual(["Camille,"]);
+  expect(await duree.inputValue()).toBe("1.5");
+  await duree.fill("300");
+  await bouton(page, "Changer la durée").click();
+  await page.getByText("Pause placée").waitFor();
+
+  const apercu = await ouvrirAdministration(`/admin/amis/${ami.id}/apercu`);
+  await bouton(apercu, "Ouvrir ma lettre").click();
+  await attendreSilence(apercu, "Camille,");
+  await verifierSilence(apercu, "Camille,", 400);
+
+  await page.getByLabel("Texte de la lettre").fill("Nous avons ri à Sète.");
+  await bouton(page, "Enregistrer").click();
+  await page.getByText("La pause de 300 s après « Camille, » a perdu son mot").waitFor();
+  await bouton(page, "Replacer").click();
+  await bouton(page, "Sète.").click();
+  await page.getByText("Pause déplacée").waitFor();
+  await bouton(page, "Retirer la pause").click();
+  await page.getByText("Pause retirée").waitFor();
+  expect(await marques()).toEqual([]);
+});
+
 test("l'administrateur touche un mot pour y ancrer une photo, puis la déplace, la remplace et la retire", async () => {
   const page = await (await ouvrirContexte(TELEPHONE)).newPage();
   page.setDefaultTimeout(10_000);
@@ -493,7 +673,7 @@ test("l'administrateur touche un mot pour y ancrer une photo, puis la déplace, 
   await page.getByLabel("Remplacer").setInputFiles({ name: "a.png", mimeType: "image/png", buffer: await photo("png") });
   await expect.poll(() => vignette.getAttribute("src")).not.toBe(premiere);
 
-  await bouton(page, "Déplacer").click();
+  await bouton(page, "Déplacer l’image").click();
   await bouton(page, "pluie").click();
   await page.getByText("Image déplacée").waitFor();
   expect(await illustres()).toEqual(["pluie"]);

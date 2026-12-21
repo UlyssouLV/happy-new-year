@@ -47,18 +47,18 @@ async function lireFichier(requete: Request): Promise<Buffer> {
   return contenu;
 }
 
-/** `fichier` est l'image visée par l'adresse, quand il y en a une. */
-type Contexte = { params: Promise<{ id?: string; fichier?: string } | undefined> };
+/** `fichier` est l'image et `pause` la pause visées par l'adresse, quand il y en a une. */
+type Contexte = { params: Promise<{ id?: string; fichier?: string; pause?: string } | undefined> };
 
-/** Exige la session, puis transforme un refus en réponse. `id` est l'ami visé par l'adresse. */
-function avecSession(traiter: (requete: Request, id: number, fichier: string) => Promise<Response>) {
+/** Exige la session, puis transforme un refus en réponse. `id` est l'ami visé par l'adresse, `ancre` son image ou sa pause. */
+function avecSession(traiter: (requete: Request, id: number, ancre: string) => Promise<Response>) {
   return async (requete: Request, contexte: Contexte): Promise<Response> => {
     try {
       if (!(await estAdministrateur())) {
         throw new Refus(401, "session", "Ta session a expiré. Reconnecte-toi dans un autre onglet, puis réessaie.");
       }
-      const { id, fichier = "" } = (await contexte.params) ?? {};
-      return await traiter(requete, Number(id), fichier);
+      const { id, fichier, pause } = (await contexte.params) ?? {};
+      return await traiter(requete, Number(id), fichier ?? pause ?? "");
     } catch (erreur) {
       if (erreur instanceof Refus) return erreur.reponse;
       throw erreur;
@@ -67,9 +67,9 @@ function avecSession(traiter: (requete: Request, id: number, fichier: string) =>
 }
 
 /** Enveloppe de toute requête d'administration qui agit : session, corps JSON et refus. */
-export const requeteAdministrateur = (traiter: (corps: Corps, id: number, fichier: string) => unknown) =>
-  avecSession(async (requete, id, fichier) =>
-    Response.json((await traiter(await lireCorps(requete), id, fichier)) ?? {}),
+export const requeteAdministrateur = (traiter: (corps: Corps, id: number, ancre: string) => unknown) =>
+  avecSession(async (requete, id, ancre) =>
+    Response.json((await traiter(await lireCorps(requete), id, ancre)) ?? {}),
   );
 
 /** Enveloppe d'un dépôt de fichier : le reste de la demande est dans l'adresse. */

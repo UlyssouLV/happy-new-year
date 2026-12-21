@@ -5,7 +5,7 @@ import { base } from "./base";
 import { config } from "./config";
 import { effacerFichiersInutiles } from "./fichiers";
 import { maintenant } from "./horloge";
-import type { Mot } from "./mots";
+import { type Mot, motsDuTexte } from "./mots";
 
 export const estOuverte = () => maintenant() >= config().ouverture;
 
@@ -27,25 +27,39 @@ export const lireImages = (id: number) =>
     .prepare("SELECT fichier, position, mot FROM images WHERE ami_id = ? ORDER BY position, fichier")
     .all(id) as ImageAncree[];
 
-const placees = (id: number): ImagePlacee[] =>
+const imagesPlacees = (id: number): ImagePlacee[] =>
   lireImages(id).flatMap(({ fichier, position }) => (position === null ? [] : [{ fichier, position }]));
+
+/** Une pause de la lettre de travail, de `duree` secondes après son mot. Sans `position`, ce mot a disparu. */
+export type PauseAncree = { id: number; position: number | null; mot: string; duree: number };
+
+export const lirePauses = (id: number) =>
+  base()
+    .prepare("SELECT id, position, mot, duree FROM pauses WHERE ami_id = ? ORDER BY position, id")
+    .all(id) as PauseAncree[];
+
+const pausesPlacees = (id: number): PausePlacee[] =>
+  lirePauses(id).flatMap(({ position, duree }) => (position === null ? [] : [{ position, duree }]));
 
 export const resume = (id: number) => {
   const { revision, etat, etatVoix, fichierVoix } = exigerAmi(id);
-  return { revision, etat, etatVoix, fichierVoix, images: lireImages(id) };
+  return { revision, etat, etatVoix, fichierVoix, images: lireImages(id), pauses: lirePauses(id) };
 };
 
-/** Garde chaque image sur son mot quand le texte change. Celle dont le mot a disparu attend l'administrateur. */
-function suivreImages(id: number, ancien: string, nouveau: string) {
-  const images = placees(id);
-  if (!images.length) return;
+/** Garde chaque image et chaque pause sur son mot quand le texte change. Sans mot, elle attend l'administrateur. */
+function suivreAncres(id: number, ancien: string, nouveau: string) {
   const suivre = suivreMots(ancien, nouveau);
-  for (const { fichier, position } of images) {
-    const mot = suivre(position);
-    if (mot) {
-      base().prepare("UPDATE images SET position = ?, mot = ? WHERE fichier = ?").run(mot.position, mot.texte, fichier);
-    } else {
-      base().prepare("UPDATE images SET position = NULL WHERE fichier = ?").run(fichier);
+  for (const table of ["images", "pauses"]) {
+    const ancres = base()
+      .prepare(`SELECT rowid AS cle, position FROM ${table} WHERE ami_id = ? AND position IS NOT NULL`)
+      .all(id) as { cle: number; position: number }[];
+    for (const { cle, position } of ancres) {
+      const mot = suivre(position);
+      if (mot) {
+        base().prepare(`UPDATE ${table} SET position = ?, mot = ? WHERE rowid = ?`).run(mot.position, mot.texte, cle);
+      } else {
+        base().prepare(`UPDATE ${table} SET position = NULL WHERE rowid = ?`).run(cle);
+      }
     }
   }
 }
@@ -61,10 +75,33 @@ export function exigerConfirmation(etat: Etat, confirmer: unknown) {
   }
 }
 
-/** Le texte, la voix ou une image a changé : avant l'ouverture, la validation tombe. Après, l'ami garde sa copie. */
+/** Le texte, la voix, une image ou une pause a changé : avant l'ouverture, la validation tombe. Après, l'ami garde sa copie. */
 export function noterModification(id: number) {
   if (!estOuverte()) base().prepare("DELETE FROM copies_validees WHERE ami_id = ?").run(id);
   base().prepare("UPDATE lettres SET revision = revision + 1 WHERE ami_id = ?").run(id);
+}
+
+/** Tout geste sur une image ou une pause est une modification de la lettre : mêmes refus, même retour en brouillon. */
+export function modifierAncres(id: number, { revision, confirmer }: Corps, changer: (texte: string) => void) {
+  const resultat = base()
+    .transaction(() => {
+      const ami = exigerAmi(id);
+      exigerRevision(ami.revision, revision);
+      exigerConfirmation(ami.etat, confirmer);
+      changer(ami.texte);
+      noterModification(id);
+      return resume(id);
+    })
+    .immediate();
+  effacerFichiersInutiles();
+  return resultat;
+}
+
+/** Le mot à cette position. `ancre` nomme ce qu'on y place : « Une image ». */
+export function exigerMot(texte: string, position: unknown, ancre: string) {
+  const mot = motsDuTexte(texte).find((mot) => mot.position === position);
+  if (!mot) throw new Refus(422, "mot", `${ancre} se place sur un mot de la lettre.`);
+  return mot;
 }
 
 /** Enregistre le texte de travail. `revision` est celle que l'administrateur avait sous les yeux. */
@@ -77,7 +114,7 @@ export function enregistrerLettre(id: number, { texte, revision, confirmer }: Co
       exigerRevision(ami.revision, revision);
       exigerConfirmation(ami.etat, confirmer);
       base().prepare("UPDATE lettres SET texte = ? WHERE ami_id = ?").run(texte, id);
-      suivreImages(id, ami.texte, texte);
+      suivreAncres(id, ami.texte, texte);
       noterModification(id);
       return resume(id);
     })
@@ -105,12 +142,26 @@ export function validerLettre(id: number, { revision }: Corps) {
           `L’image de « ${perdue.mot} » a perdu son mot : replace-la ou retire-la avant de valider.`,
         );
       }
+      const orpheline = lirePauses(id).find(({ position }) => position === null);
+      if (orpheline) {
+        throw new Refus(
+          422,
+          "pause",
+          `La pause après « ${orpheline.mot} » a perdu son mot : replace-la ou retire-la avant de valider.`,
+        );
+      }
       base()
         .prepare(
-          `INSERT OR REPLACE INTO copies_validees (ami_id, texte, fichier_voix, mots, images, revision, validee_le)
-           SELECT ami_id, texte, fichier, mots, ?, ?, ? FROM voix WHERE ami_id = ?`,
+          `INSERT OR REPLACE INTO copies_validees (ami_id, texte, fichier_voix, mots, images, pauses, revision, validee_le)
+           SELECT ami_id, texte, fichier, mots, ?, ?, ?, ? FROM voix WHERE ami_id = ?`,
         )
-        .run(JSON.stringify(placees(id)), ami.revision, maintenant().toISOString(), id);
+        .run(
+          JSON.stringify(imagesPlacees(id)),
+          JSON.stringify(pausesPlacees(id)),
+          ami.revision,
+          maintenant().toISOString(),
+          id,
+        );
       return resume(id);
     })
     .immediate();
@@ -119,13 +170,27 @@ export function validerLettre(id: number, { revision }: Corps) {
 }
 
 type ImagePlacee = { fichier: string; position: number };
+export type PausePlacee = { position: number; duree: number };
 
-/** Ce qu'il faut pour écouter une lettre : son texte, le son, l'heure de chaque mot, et les images dans l'ordre du texte. */
-export type LettreLue = { texte: string; fichierVoix: string; mots: Mot[]; images: ImagePlacee[] };
+/** Ce qu'il faut pour écouter une lettre : son texte, le son, l'heure de chaque mot, les images et les pauses dans l'ordre du texte. */
+export type LettreLue = {
+  texte: string;
+  fichierVoix: string;
+  mots: Mot[];
+  images: ImagePlacee[];
+  pauses: PausePlacee[];
+};
 
 const presenterLue = (ligne: unknown): LettreLue | undefined => {
-  const lue = ligne as (Omit<LettreLue, "mots" | "images"> & { mots: string; images: string }) | undefined;
-  return lue && { ...lue, mots: JSON.parse(lue.mots), images: JSON.parse(lue.images) };
+  const lue = ligne as { [champ in keyof LettreLue]: string } | undefined;
+  return (
+    lue && {
+      ...lue,
+      mots: JSON.parse(lue.mots),
+      images: JSON.parse(lue.images),
+      pauses: JSON.parse(lue.pauses),
+    }
+  );
 };
 
 /** La lettre de travail, telle que l'ami la recevrait si elle était validée. Rien si sa voix manque ou est périmée. */
@@ -133,10 +198,10 @@ export function apercevoirLettre(id: number): LettreLue | undefined {
   return presenterLue(
     base()
       .prepare(
-        `SELECT voix.texte, voix.fichier AS fichierVoix, voix.mots, ? AS images
+        `SELECT voix.texte, voix.fichier AS fichierVoix, voix.mots, ? AS images, ? AS pauses
          FROM voix JOIN lettres USING (ami_id) WHERE ami_id = ? AND voix.texte = lettres.texte`,
       )
-      .get(JSON.stringify(placees(id)), id),
+      .get(JSON.stringify(imagesPlacees(id)), JSON.stringify(pausesPlacees(id)), id),
   );
 }
 
@@ -153,7 +218,7 @@ export function recevoirLettre(jeton: string): LettreRecue {
   if (!estOuverte()) return { etat: "attente", ouverture: config().ouverture };
   const copie = presenterLue(
     base()
-      .prepare("SELECT texte, fichier_voix AS fichierVoix, mots, images FROM copies_validees WHERE ami_id = ?")
+      .prepare("SELECT texte, fichier_voix AS fichierVoix, mots, images, pauses FROM copies_validees WHERE ami_id = ?")
       .get(ami.id),
   );
   return copie ? { etat: "ouverte", ...copie } : { etat: "en-preparation" };

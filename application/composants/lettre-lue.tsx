@@ -1,9 +1,11 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { etablirChronologie } from "@/lib/chronologie";
 import type { LettreLue as Lettre } from "@/lib/lettres";
 import { PageAmi, Photo, TITRE } from "./page-ami";
+import { useChronologie } from "./use-chronologie";
 
 type Moment = "accueil" | "preparation" | "lecture" | "fin";
 /** Le son arrive en entier avant de jouer : une connexion lente fait attendre, elle ne hache pas la voix. */
@@ -27,8 +29,6 @@ export function LettreLue({ lettre, adresse, ouverture }: Props) {
   const router = useRouter();
   const audio = useRef<HTMLAudioElement>(null);
   const [moment, setMoment] = useState<Moment>("accueil");
-  const [enPause, setEnPause] = useState(false);
-  const [dits, setDits] = useState(0);
   const [essai, setEssai] = useState(0);
   const [son, setSon] = useState<Son>({ etat: "en-route" });
   const source = `${adresse}/voix?fichier=${lettre.fichierVoix}`;
@@ -57,31 +57,22 @@ export function LettreLue({ lettre, adresse, ouverture }: Props) {
     };
   }, [source, essai]);
 
-  /** Le seul endroit qui décide du texte affiché : il ne connaît que la position de la voix. */
-  const caler = useCallback(() => {
-    const { currentTime } = audio.current!;
-    setDits(lettre.mots.filter(({ debut }) => debut <= currentTime).length);
-  }, [lettre]);
-
-  // L'audio annonce sa position quatre fois par seconde : entre deux, on la relit à chaque dessin.
-  const avance = moment === "lecture" && !enPause;
-  useEffect(() => {
-    if (!avance) return;
-    let dessin = requestAnimationFrame(function suivre() {
-      caler();
-      dessin = requestAnimationFrame(suivre);
-    });
-    return () => cancelAnimationFrame(dessin);
-  }, [avance, caler]);
-
-  useEcranAllume(avance);
-
-  const jouer = useCallback(() => {
-    audio.current!.play().catch((erreur: DOMException) => {
+  const chronologie = useMemo(() => etablirChronologie(lettre.mots, lettre.pauses), [lettre]);
+  const { instant, enPause, jouer, arreter, recommencer, ecouteurs } = useChronologie(
+    audio,
+    chronologie,
+    moment === "lecture",
+    useCallback((evenement) => {
+      if (evenement === "depart") setMoment("lecture");
+      else if (evenement === "fin") setMoment("fin");
       // Après une longue attente, le navigateur peut exiger un nouveau toucher : le bouton revient.
-      if (erreur.name === "NotAllowedError") setMoment((actuel) => (actuel === "preparation" ? "accueil" : actuel));
-    });
-  }, []);
+      else setMoment((actuel) => (actuel === "preparation" ? "accueil" : actuel));
+    }, []),
+  );
+  // Le texte et l'image ne dépendent que de la position dans la chronologie.
+  const dits = chronologie.mots.filter(({ debut }) => debut <= instant).length;
+
+  useEcranAllume(moment === "lecture" && !enPause);
 
   useEffect(() => {
     if (moment === "preparation" && pret) jouer();
@@ -100,8 +91,8 @@ export function LettreLue({ lettre, adresse, ouverture }: Props) {
   function commencer() {
     noterOuverture();
     setMoment("preparation");
+    recommencer();
     if (pret) {
-      audio.current!.currentTime = 0;
       jouer(); // dans le toucher même : Safari l'exige
     } else if (son.etat === "echec") {
       setEssai(essai + 1);
@@ -109,7 +100,7 @@ export function LettreLue({ lettre, adresse, ouverture }: Props) {
     }
   }
 
-  // Comme le texte, l'image ne dépend que de la position de la voix : la dernière dont le mot est dit.
+  // L'image montrée : la dernière dont le mot est dit.
   const dernierDit = lettre.mots[dits - 1]?.position ?? -1;
   const montree = images.filter(({ position }) => position <= dernierDit).at(-1)?.fichier;
 
@@ -122,15 +113,7 @@ export function LettreLue({ lettre, adresse, ouverture }: Props) {
         ref={audio}
         src={son.etat === "pret" ? son.adresse : undefined}
         preload="auto"
-        onPlay={() => {
-          setEnPause(false);
-          setMoment("lecture");
-          caler();
-        }}
-        onPause={() => setEnPause(true)}
-        onTimeUpdate={caler}
-        onSeeked={caler}
-        onEnded={() => setMoment("fin")}
+        {...ecouteurs}
         onError={() => {
           setSon({ etat: "echec" });
           setMoment((actuel) => (actuel === "lecture" ? "preparation" : actuel));
@@ -177,7 +160,7 @@ export function LettreLue({ lettre, adresse, ouverture }: Props) {
             type="button"
             className="pause"
             aria-label={enPause ? "Reprendre" : "Mettre en pause"}
-            onClick={() => (enPause ? jouer() : audio.current!.pause())}
+            onClick={() => (enPause ? jouer() : arreter())}
           >
             <svg viewBox="0 0 16 16" aria-hidden="true">
               <path d={enPause ? "M4 1l10 7-10 7z" : "M3 1h3.5v14H3zM9.5 1H13v14H9.5z"} />

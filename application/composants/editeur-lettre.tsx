@@ -3,16 +3,19 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { Ami } from "@/lib/amis";
-import type { ImageAncree } from "@/lib/lettres";
+import type { ImageAncree, PauseAncree } from "@/lib/lettres";
+import { type Ancre, AncresLettre } from "./ancres-lettre";
 import { EtatLettre, EtatVoix } from "./etat";
-import { ImagesLettre } from "./images-lettre";
 import { deposer, envoyer, type Reponse } from "./requete";
 
-type Resume = Pick<Ami, "revision" | "etat" | "etatVoix" | "fichierVoix"> & { images: ImageAncree[] };
+type Resume = Pick<Ami, "revision" | "etat" | "etatVoix" | "fichierVoix"> & {
+  images: ImageAncree[];
+  pauses: PauseAncree[];
+};
 
 /** Un geste : ce qu'il demande une fois le texte enregistré, et ce qu'il annonce une fois fait. */
 type Geste = {
-  nom: "enregistrer" | "generer" | "valider" | "image";
+  nom: "enregistrer" | "generer" | "valider" | "image" | "ancre";
   suite?: (revision: number, confirmer: boolean) => Promise<Reponse<Resume>>;
   fait: string;
 };
@@ -21,7 +24,7 @@ export function EditeurLettre({ ami }: { ami: Pick<Ami, "id" | "texte"> & Resume
   const router = useRouter();
   const [texte, setTexte] = useState(ami.texte);
   const [enregistre, setEnregistre] = useState(ami.texte);
-  const [{ revision, etat, etatVoix, fichierVoix, images }, setResume] = useState<Resume>(ami);
+  const [{ revision, etat, etatVoix, fichierVoix, images, pauses }, setResume] = useState<Resume>(ami);
   const [enCours, setEnCours] = useState<Geste["nom"]>();
   const [erreur, setErreur] = useState("");
   const [info, setInfo] = useState("");
@@ -54,21 +57,28 @@ export function EditeurLettre({ ami }: { ami: Pick<Ami, "id" | "texte"> & Resume
     suite: (revision) => envoyer("POST", `${chemin}/lettre/validation`, { revision }),
     fait: "Lettre validée.",
   };
-  const ancrer = (position: number, photo: File): Geste => ({
+  const ancrerImage = (position: number, photo: File): Geste => ({
     nom: "image",
     suite: (revision, confirmer) =>
       deposer(`${chemin}/images?position=${position}&revision=${revision}&confirmer=${confirmer}`, photo),
     fait: "Image ancrée.",
   });
-  const deplacer = (fichier: string, position: number): Geste => ({
-    nom: "image",
-    suite: (revision, confirmer) => envoyer("PATCH", `${chemin}/images/${fichier}`, { position, revision, confirmer }),
-    fait: "Image déplacée.",
+  const poserPause = (position: number, duree: number): Geste => ({
+    nom: "ancre",
+    suite: (revision, confirmer) => envoyer("POST", `${chemin}/pauses`, { position, duree, revision, confirmer }),
+    fait: "Pause placée.",
   });
-  const retirer = (fichier: string): Geste => ({
-    nom: "image",
-    suite: (revision, confirmer) => envoyer("DELETE", `${chemin}/images/${fichier}`, { revision, confirmer }),
-    fait: "Image retirée.",
+  const adresseDe = ({ genre, cle }: Ancre) => `${chemin}/${genre}s/${cle}`;
+  const nomDe = ({ genre }: Ancre) => (genre === "image" ? "Image" : "Pause");
+  const deplacer = (ancre: Ancre, position: number): Geste => ({
+    nom: "ancre",
+    suite: (revision, confirmer) => envoyer("PATCH", adresseDe(ancre), { position, revision, confirmer }),
+    fait: `${nomDe(ancre)} déplacée.`,
+  });
+  const retirer = (ancre: Ancre): Geste => ({
+    nom: "ancre",
+    suite: (revision, confirmer) => envoyer("DELETE", adresseDe(ancre), { revision, confirmer }),
+    fait: `${nomDe(ancre)} retirée.`,
   });
 
   /** Tout geste enregistre d'abord : on ne génère ni ne valide jamais autre chose que le texte affiché. */
@@ -175,19 +185,21 @@ export function EditeurLettre({ ami }: { ami: Pick<Ami, "id" | "texte"> & Resume
           </a>
         </p>
       )}
-      <h3>Les images</h3>
+      <h3>Les images et les pauses</h3>
       {modifie ? (
-        <p>Enregistre la lettre pour placer ses images.</p>
+        <p>Enregistre la lettre pour placer ses images et ses pauses.</p>
       ) : (
-        <ImagesLettre
+        <AncresLettre
           key={enregistre} // un autre texte : le mot choisi n'est plus à la même place
           texte={enregistre}
           images={images}
+          pauses={pauses}
           adresse={`${chemin}/images`}
           occupe={occupe}
-          ancrer={(position, photo) => agir(ancrer(position, photo))}
-          deplacer={(fichier, position) => agir(deplacer(fichier, position))}
-          retirer={(fichier) => agir(retirer(fichier))}
+          ancrerImage={(position, photo) => agir(ancrerImage(position, photo))}
+          poserPause={(position, duree) => agir(poserPause(position, duree))}
+          deplacer={(ancre, position) => agir(deplacer(ancre, position))}
+          retirer={(ancre) => agir(retirer(ancre))}
         />
       )}
     </section>

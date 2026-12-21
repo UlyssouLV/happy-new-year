@@ -104,6 +104,18 @@ const MIGRATIONS = [
   -- Depuis quand \`etat\` n'a pas changé.
   ALTER TABLE whatsapp ADD COLUMN depuis TEXT;
   `,
+  `
+  -- Les pauses de travail, posées après un mot. \`position\` et \`mot\` : comme pour une image. \`duree\` est en secondes.
+  CREATE TABLE pauses (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ami_id INTEGER NOT NULL REFERENCES amis(id) ON DELETE CASCADE,
+    position INTEGER,
+    mot TEXT NOT NULL,
+    duree REAL NOT NULL
+  );
+  CREATE INDEX pauses_par_ami ON pauses (ami_id);
+  ALTER TABLE copies_validees ADD COLUMN pauses TEXT NOT NULL DEFAULT '[]';
+  `,
 ];
 
 function ouvrir() {
