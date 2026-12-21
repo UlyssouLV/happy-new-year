@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Ami } from "@/lib/amis";
 import type { ImageAncree, PauseAncree, VideoAncree } from "@/lib/lettres";
-import { type Ancre, AncresLettre } from "./ancres-lettre";
+import { type Ancre, AncresLettre, GENRES } from "./ancres-lettre";
 import { EtatLettre, EtatVoix } from "./etat";
 import { deposer, envoyer, lire, type Reponse } from "./requete";
 import { SuiviVideos } from "./suivi-videos";
@@ -119,17 +119,16 @@ export function EditeurLettre({ ami }: { ami: Pick<Ami, "id" | "texte"> & Resume
     suite: (revision, confirmer) => envoyer("POST", `${chemin}/pauses`, { position, duree, revision, confirmer }),
     fait: "Pause placée.",
   });
-  const adresseDe = ({ genre, cle }: Ancre) => `${chemin}/${genre}s/${cle}`;
-  const nomDe = ({ genre }: Ancre) => ({ image: "Image", pause: "Pause", video: "Vidéo" })[genre];
+  const adresseDe = ({ genre, cle }: Ancre) => `${chemin}/${GENRES[genre].dossier}/${cle}`;
   const deplacer = (ancre: Ancre, position: number): Geste => ({
     nom: "ancre",
     suite: (revision, confirmer) => envoyer("PATCH", adresseDe(ancre), { position, revision, confirmer }),
-    fait: `${nomDe(ancre)} déplacée.`,
+    fait: `${GENRES[ancre.genre].nom} déplacée.`,
   });
   const retirer = (ancre: Ancre): Geste => ({
     nom: "ancre",
     suite: (revision, confirmer) => envoyer("DELETE", adresseDe(ancre), { revision, confirmer }),
-    fait: `${nomDe(ancre)} retirée.`,
+    fait: `${GENRES[ancre.genre].nom} retirée.`,
   });
 
   /** Tout geste enregistre d'abord : on ne génère ni ne valide jamais autre chose que le texte affiché. */

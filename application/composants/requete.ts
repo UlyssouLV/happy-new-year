@@ -27,4 +27,6 @@ export const deposer = <T>(chemin: string, contenu: File | ArrayBuffer, signal?:
     signal,
   });
 
-export const lire = <T>(chemin: string) => demander<T>(chemin, {});
+/** Une lecture est courte : sans réponse, par exemple après une mise en veille, elle échoue et peut être refaite. */
+const DELAI_LECTURE = 15_000;
+export const lire = <T>(chemin: string) => demander<T>(chemin, { signal: AbortSignal.timeout(DELAI_LECTURE) });

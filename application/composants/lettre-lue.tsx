@@ -59,7 +59,7 @@ export function LettreLue({ lettre, adresse, ouverture }: Props) {
   }, []);
 
   // Le texte et le souvenir montré ne dépendent que de la position dans la chronologie.
-  const { dits, passes, projetee, enAttente, enPause, jouer, arreter, recommencer, ecouteurs, ecouteursVideo } = useChronologie({
+  const { dits, passes, projetee, enAttente, suspendue, jouer, arreter, recommencer, ecouteurs, ecouteursVideo } = useChronologie({
     audio,
     lecteur,
     chronologie,
@@ -69,7 +69,7 @@ export function LettreLue({ lettre, adresse, ouverture }: Props) {
     figer,
   });
 
-  useEcranAllume(moment === "lecture" && !enPause);
+  useEcranAllume(moment === "lecture" && !suspendue);
 
   // Une seule fois par page : les écoutes suivantes ne laissent aucune trace. Un échec se rattrape au prochain toucher.
   const ouvertureNotee = useRef(false);
@@ -166,12 +166,12 @@ export function LettreLue({ lettre, adresse, ouverture }: Props) {
           <Ecriture lettre={lettre} dits={dits} />
           <button
             type="button"
-            className="pause"
-            aria-label={enPause ? "Reprendre" : "Mettre en pause"}
-            onClick={() => (enPause ? jouer() : arreter())}
+            className="suspendre"
+            aria-label={suspendue ? "Reprendre" : "Mettre en pause"}
+            onClick={() => (suspendue ? jouer() : arreter())}
           >
             <svg viewBox="0 0 16 16" aria-hidden="true">
-              <path d={enPause ? "M4 1l10 7-10 7z" : "M3 1h3.5v14H3zM9.5 1H13v14H9.5z"} />
+              <path d={suspendue ? "M4 1l10 7-10 7z" : "M3 1h3.5v14H3zM9.5 1H13v14H9.5z"} />
             </svg>
           </button>
         </>

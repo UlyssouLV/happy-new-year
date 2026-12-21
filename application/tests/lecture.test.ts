@@ -847,6 +847,29 @@ test("une vidéo qui n'arrive pas n'empêche pas d'écouter la lettre", async ()
   await verifierCalage(page);
 });
 
+test("sans réseau, la lettre ne s'ouvre pas tant que ses images et ses vidéos manquent, puis s'ouvre à son retour", async () => {
+  await ancrer("ri");
+  await filmer([["Camille,", 1]], 3);
+  let coupe = "**/images/*";
+  const page = await ouvrirLien(TELEPHONE, async (page) => {
+    await page.clock.install();
+    await page.route("**/images/*", (route) => (coupe === "**/images/*" ? route.abort() : route.continue()));
+    await page.route("**/videos/*", (route) => (coupe ? route.abort() : route.continue()));
+  });
+  const attendreLongtemps = async () => {
+    await page.waitForTimeout(1500);
+    await page.clock.fastForward(60_000); // bien plus que la patience envers le serveur
+    await page.waitForTimeout(2500);
+    expect(await page.getByText("Ta lettre arrive…").isVisible()).toBe(true);
+    expect(await page.getByRole("button").count()).toBe(0);
+  };
+  await attendreLongtemps();
+  coupe = "**/videos/*";
+  await attendreLongtemps();
+  coupe = "";
+  await bouton(page, "Ouvrir ma lettre").waitFor();
+});
+
 test("dans le texte complet, chaque vidéo est à sa place et se lit d'un toucher", async () => {
   await ancrer("ri");
   await filmer([["Camille,", 1], ["Noël", 1]], 3);

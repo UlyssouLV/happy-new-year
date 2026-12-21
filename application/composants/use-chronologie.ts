@@ -54,7 +54,7 @@ export function useChronologie({
   const position = useRef<Position>({ passes: 0 });
   const [affichage, setAffichage] = useState<Affichage>({ dits: 0, passes: 0, enAttente: false });
   const sources = useRef(arrives);
-  const [enPause, setEnPause] = useState(false);
+  const [suspendue, setSuspendue] = useState(false);
 
   const gestes = useMemo(() => {
     /** La vidéo de l'arrêt en cours. */
@@ -69,7 +69,7 @@ export function useChronologie({
       media.play().catch((erreur: DOMException) => {
         if (erreur.name !== "NotAllowedError") return;
         if (position.current.arret) position.current.arret.depuis = undefined;
-        setEnPause(true);
+        setSuspendue(true);
       });
     };
 
@@ -103,7 +103,7 @@ export function useChronologie({
       audio.current!.pause();
       // La page s'en aperçoit toujours un peu tard : la voix reprendra exactement à la fin du mot.
       if (audio.current!.currentTime > voix) placerVoix(voix);
-      setEnPause(false); // à la toute fin du son, le navigateur s'est arrêté de lui-même
+      setSuspendue(false); // à la toute fin du son, le navigateur s'est arrêté de lui-même
       if (video) projeter();
     };
 
@@ -156,7 +156,7 @@ export function useChronologie({
       const { arret } = position.current;
       if (!arret) return lancer(audio.current!);
       arret.depuis ??= performance.now();
-      setEnPause(false);
+      setSuspendue(false);
       const video = videoEnCours();
       if (!video) return;
       if (sources.current[video] && lecteur.current!.error) quitterArret();
@@ -166,7 +166,7 @@ export function useChronologie({
     /** L'arrêt en cours attend l'ami. */
     const suspendre = (arret: NonNullable<Position["arret"]>) => {
       position.current.arret = { ...arret, ecoule: ecouleDe(arret), depuis: undefined };
-      setEnPause(true);
+      setSuspendue(true);
     };
 
     const arreter = () => {
@@ -193,12 +193,12 @@ export function useChronologie({
           audio.current!.pause();
           return jouer();
         }
-        setEnPause(false);
+        setSuspendue(false);
         annoncer("depart");
         caler();
       },
       onPause: () => {
-        if (!position.current.arret) setEnPause(true);
+        if (!position.current.arret) setSuspendue(true);
       },
       onTimeUpdate: caler,
       onSeeked: () => {
@@ -226,7 +226,7 @@ export function useChronologie({
         const { arret } = position.current;
         if (!arret || !videoEnCours() || lecteur.current!.paused) return;
         arret.depuis ??= performance.now(); // l'écran verrouillé peut l'avoir relancée
-        setEnPause(false);
+        setSuspendue(false);
       },
       onPlaying: () => {
         if (!videoEnCours()) return;
@@ -266,7 +266,7 @@ export function useChronologie({
   }, [arrives, approvisionner]);
 
   // La voix annonce sa position quatre fois par seconde, un silence n'annonce rien : on relit à chaque dessin.
-  const avance = enLecture && !enPause;
+  const avance = enLecture && !suspendue;
   useEffect(() => {
     if (!avance) return;
     let dessin = requestAnimationFrame(function suivre() {
@@ -281,5 +281,5 @@ export function useChronologie({
     };
   }, [avance, caler]);
 
-  return { ...affichage, enPause, ...gestes };
+  return { ...affichage, suspendue, ...gestes };
 }

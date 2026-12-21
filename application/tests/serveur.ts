@@ -22,12 +22,14 @@ images=$BANC/images
 case "$1 $2" in
   "compose build")
     if panne construction; then exit 1; fi
+    if [ -e "$BANC/fin-construction" ]; then cp "$BANC/fin-construction" "$HORLOGE_FICHIER"; fi
     cp application/version.json $images/happy-new-year-application
     cp application/version.json $images/happy-new-year-expediteur ;;
   "compose up")
     cp $images/happy-new-year-application "$BANC/en-ligne.json"
     if panne demarrage && ! cmp -s "$BANC/en-ligne.json" $images/happy-new-year-application:precedente; then exit 1; fi ;;
-  "compose run")
+  "compose run" | "compose exec")
+    if [ "$3 $4" = "-T caddy" ]; then exit 0; fi
     while [ "$1" != application ]; do shift; done
     shift
     cd "$APPLICATION"
@@ -151,6 +153,11 @@ export class Serveur {
     writeFileSync(path.join(this.dossier, "pannes"), pannes.map((panne) => `${panne}\n`).join(""));
   }
 
+  /** L'heure qu'il sera quand la prochaine construction finira. */
+  finirConstructionA(heure: string) {
+    writeFileSync(path.join(this.dossier, "fin-construction"), heure);
+  }
+
   lire = (nom: string) => readFileSync(path.join(this.dossier, nom), "utf8");
   existe = (nom: string) => existsSync(path.join(this.dossier, nom));
 
@@ -159,7 +166,14 @@ export class Serveur {
     return this.lire("code/application/marque");
   }
   get constructions() {
-    return this.lire("journal").split("\n").filter((ligne) => ligne === "compose build").length;
+    return this.compter("compose build");
+  }
+  /** Le nombre de fois où une version a été mise en ligne : chacune redémarre le processus d'envoi. */
+  get misesEnLigne() {
+    return this.compter("compose up");
+  }
+  private compter(commande: string) {
+    return this.lire("journal").split("\n").filter((ligne) => ligne.startsWith(commande)).length;
   }
 
   arreter() {

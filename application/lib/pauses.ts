@@ -1,7 +1,7 @@
 import { type Corps, Refus } from "./api";
 import { base } from "./base";
-import { DUREE_MAXIMALE, DUREE_MINIMALE, PAS_DUREE } from "./chronologie";
-import { exigerMot, lirePauses, modifierAncres } from "./lettres";
+import { DUREE_MAXIMALE, DUREE_MINIMALE, ecrireDuree, PAS_DUREE } from "./chronologie";
+import { exigerMot, exigerMotLibre, lirePauses, modifierAncres } from "./lettres";
 
 function exigerDuree(duree: unknown) {
   if (
@@ -10,7 +10,8 @@ function exigerDuree(duree: unknown) {
     duree > DUREE_MAXIMALE ||
     !Number.isInteger(duree / PAS_DUREE)
   ) {
-    throw new Refus(422, "duree", "Une pause dure de 0,5 s à 300 s, par pas de 0,5 s.");
+    const [minimum, maximum, pas] = [DUREE_MINIMALE, DUREE_MAXIMALE, PAS_DUREE].map(ecrireDuree);
+    throw new Refus(422, "duree", `Une pause dure de ${minimum} à ${maximum}, par pas de ${pas}.`);
   }
   return duree;
 }
@@ -35,9 +36,7 @@ export function deplacerPause(id: number, pause: string, corps: Corps) {
   return modifierAncres(id, corps, (texte) => {
     const deplacee = exigerPause(id, pause);
     const { position, texte: mot } = exigerMot(texte, corps.position, "Une pause");
-    if (lirePauses(id).some((autre) => autre.position === position && autre.id !== deplacee.id)) {
-      throw new Refus(422, "mot", "Ce mot a déjà une pause. Retire-la d’abord, ou choisis un autre mot.");
-    }
+    exigerMotLibre(lirePauses(id).filter((autre) => autre.id !== deplacee.id), position, "pause");
     base().prepare("UPDATE pauses SET position = ?, mot = ? WHERE id = ?").run(position, mot, deplacee.id);
   });
 }

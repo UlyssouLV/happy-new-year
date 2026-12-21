@@ -6,6 +6,9 @@ export const DUREE_MINIMALE = 0.5;
 export const DUREE_MAXIMALE = 300;
 export const PAS_DUREE = 0.5;
 
+/** « 0,5 s » */
+export const ecrireDuree = (duree: number) => `${duree.toLocaleString("fr-FR")} s`;
+
 /**
  * Un arrêt de la voix, à l'instant `voix` du son, une fois `rang` mots dits : le temps d'un silence ou d'une vidéo.
  * `duree` est en secondes. Celle d'une vidéo sert à prévoir : seule la lecture dit quand elle finit.

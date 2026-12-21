@@ -287,7 +287,7 @@ button.cachet::before {
   transition: opacity 0.35s ease-out;
 }
 
-.page-ami .pause {
+.page-ami .suspendre {
   display: grid;
   flex: none;
   place-items: center;
@@ -296,7 +296,7 @@ button.cachet::before {
   padding: 0;
 }
 
-.page-ami .pause svg {
+.page-ami .suspendre svg {
   width: 1.1rem;
   fill: currentColor;
 }
@@ -398,7 +398,7 @@ button.cachet::before {
     height: 100%;
   }
 
-  .page-ami[data-illustree] .pause {
+  .page-ami[data-illustree] .suspendre {
     grid-area: 2 / 2;
   }
 }

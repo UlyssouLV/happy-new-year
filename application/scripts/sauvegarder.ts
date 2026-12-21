@@ -4,13 +4,12 @@ import { cpSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "
 import path from "node:path";
 import Database from "better-sqlite3";
 import { maintenant } from "../lib/horloge.ts";
+import { ORIGINAUX } from "../lib/originaux.ts";
 
 const JOURS_GARDES = 14;
 const BASE = "lettres.sqlite";
 // Elle donne accès au compte, et une vieille session ne vaut rien. Sans elle, une copie restaurée n'envoie aucun message.
 const SESSION_WHATSAPP = "whatsapp.sqlite";
-// Des originaux de plusieurs gigaoctets, incomplets ou bientôt supprimés. Une fois converties, les vidéos sont copiées.
-const VIDEOS_EN_COURS = "videos-en-cours";
 
 const source = process.env.DOSSIER_DONNEES;
 const destination = process.argv[2];
@@ -38,9 +37,10 @@ const controle = copie.pragma("integrity_check", { simple: true });
 copie.close();
 if (controle !== "ok") throw new Error(`La copie de la base est abîmée : ${controle}`);
 
+// Les originaux pèsent plusieurs gigaoctets, incomplets ou bientôt supprimés. Une fois converties, les vidéos sont copiées.
 cpSync(source, enCours, {
   recursive: true,
-  filter: (fichier) => ![BASE, SESSION_WHATSAPP, VIDEOS_EN_COURS].some((nom) => path.relative(source, fichier).startsWith(nom)),
+  filter: (fichier) => ![BASE, SESSION_WHATSAPP, ORIGINAUX].some((nom) => path.relative(source, fichier).startsWith(nom)),
 });
 renameSync(enCours, path.join(destination, nom));
 

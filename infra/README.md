@@ -7,6 +7,7 @@ L'application tourne dans un conteneur Incus à part, sous Docker Compose, avec 
 | `../scripts/livrer.sh` | Livre une version, depuis le poste de l'administrateur |
 | `installer.sh` | Lancé dans le conteneur par `livrer.sh` ou `mettre-a-jour.sh` : construit, remplace, attend que l'application réponde, et revient à l'ancienne version en cas d'échec |
 | `mettre-a-jour.sh` | Lancé dans le conteneur toutes les 5 minutes : installe la nouvelle Release, s'il y en a une |
+| `chemins.sh` | Ce qui part sur le serveur, lu par `livrer.sh` et `mettre-a-jour.sh` |
 | `preparer.sh` | Crée et prépare le conteneur, une fois, sur l'hôte |
 | `caddy/Caddyfile` | Le HTTPS, son certificat et l'adresse réelle du visiteur |
 | `systemd/` | La sauvegarde de chaque nuit, à 3 h 30 à Paris, et la minuterie des mises à jour |
@@ -18,7 +19,7 @@ Toutes les 5 minutes, le serveur demande à GitHub la liste des Releases du dép
 
 - elle est **définitive** : `vX.Y.Z`, ni pré-release ni brouillon ;
 - elle est plus récente que la dernière connue quand la version en ligne a été installée ;
-- aucun envoi WhatsApp n'est en cours, en retard ou prévu dans les 15 minutes. Sinon, un passage suivant s'en charge. Un envoi en retard dans une file suspendue retient donc la mise à jour jusqu'à la reprise de la file.
+- aucun envoi WhatsApp n'est en cours, en retard ou prévu dans les 15 minutes. Sinon, un passage suivant s'en charge. Un envoi en retard dans une file suspendue retient donc la mise à jour jusqu'à la reprise de la file. C'est revérifié une fois la version construite, juste avant de redémarrer : si un envoi est devenu proche entre-temps, l'ancienne version continue et ce n'est pas un échec.
 
 Si l'installation échoue, l'ancienne version reste en ligne (ou y revient, si la nouvelle ne démarre pas) et l'administration affiche un bandeau jusqu'à la réussite suivante. Le serveur réessaie la même version une heure plus tard ; une version corrigée s'installe sans attendre. Le bas du tableau de l'administration dit la version en ligne et la date de sa mise à jour.
 

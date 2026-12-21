@@ -72,7 +72,7 @@ async function derniereRelease(): Promise<string | undefined> {
 }
 
 /** Un envoi est en cours, en retard, ou prévu trop tôt pour finir une installation avant lui. */
-const envoiProche = () =>
+export const envoiProche = () =>
   !!base()
     .prepare("SELECT 1 FROM envois WHERE etat = 'en-cours' OR (etat = 'prevu' AND prevu_le <= ?)")
     .get(new Date(maintenant().getTime() + MARGE).toISOString());

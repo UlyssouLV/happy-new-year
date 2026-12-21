@@ -16,14 +16,16 @@ installer() {
   local arrivee=../arrivee-automatique
   rm -rf "$arrivee" "$arrivee.tout" && mkdir "$arrivee" "$arrivee.tout" &&
     demander telecharger "$version" | tar -xz --no-same-owner --strip-components=1 -C "$arrivee.tout" &&
-    # Les mêmes chemins que scripts/livrer.sh.
-    (cd "$arrivee.tout" && mv application infra compose.yaml compose.production.yaml "../arrivee-automatique/") &&
+    (cd "$arrivee.tout" && . infra/chemins.sh && mv "${chemins[@]}" ../arrivee-automatique/) &&
     rm -rf "$arrivee.tout" &&
-    bash "$arrivee/infra/installer.sh" "$version" "$version"
+    bash "$arrivee/infra/installer.sh" "$version" "$version" si-libre
 }
 
 echo "Installation de $version."
-if ! installer; then
+code=0
+installer || code=$?
+if [ "$code" -eq 75 ]; then exit 0; fi # un envoi est devenu proche : un prochain passage s'en charge
+if [ "$code" -ne 0 ]; then
   demander rater "$version"
   exit 1
 fi

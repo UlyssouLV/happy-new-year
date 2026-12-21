@@ -35,8 +35,8 @@ const enLigne = async () => /Version en ligne : (\S+), mise à jour le/.exec(awa
 const RATEE = /L’installation de la version (\S+) a échoué/;
 const bandeau = async (chemin?: string) => RATEE.exec(await texte(chemin))?.[1];
 
-const minutesApres = (minutes: number) =>
-  app.regler(new Date(Date.parse(AVANT_OUVERTURE) + minutes * 60_000).toISOString());
+const heureApres = (minutes: number) => new Date(Date.parse(AVANT_OUVERTURE) + minutes * 60_000).toISOString();
+const minutesApres = (minutes: number) => app.regler(heureApres(minutes));
 
 /** Un ami dont l'envoi est prévu dans tant de minutes. */
 async function prevoir(minutes: number): Promise<number> {
@@ -127,6 +127,23 @@ test("rien ne s'installe dans les 15 minutes avant un envoi prévu, puis la mise
 test("un envoi prévu dans plus de 15 minutes n'empêche rien", async () => {
   await prevoir(16);
   serveur.publier("v0.2.0");
+  await passer();
+  expect(await enLigne()).toBe("v0.2.0");
+});
+
+test("un envoi devenu proche pendant la construction reporte la mise à jour, sans rien redémarrer ni parler d'échec", async () => {
+  const id = await prevoir(20);
+  serveur.publier("v0.2.0");
+  serveur.finirConstructionA(heureApres(10));
+  await passer();
+  expect(serveur.constructions).toBe(2);
+  expect(serveur.misesEnLigne).toBe(1); // celle de la livraison
+  expect(await enLigne()).toBe("v0.1.0");
+  expect(serveur.code).toBe("v0.1.0");
+  expect(serveur.lire("images/happy-new-year-expediteur")).toContain("v0.1.0");
+  expect(await bandeau()).toBeUndefined();
+
+  noterEtat(id, "envoye");
   await passer();
   expect(await enLigne()).toBe("v0.2.0");
 });

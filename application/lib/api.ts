@@ -53,8 +53,8 @@ async function lireFichier(requete: Request): Promise<Buffer> {
 /** `fichier` est l'image ou la vidéo et `pause` la pause visées par l'adresse, quand il y en a une. */
 type Contexte = { params: Promise<{ id?: string; fichier?: string; pause?: string } | undefined> };
 
-/** Exige la session, puis transforme un refus en réponse. `id` est l'ami visé par l'adresse, `ancre` son image, sa vidéo ou sa pause. */
-function avecSession(traiter: (requete: Request, id: number, ancre: string) => Promise<Response>) {
+/** Exige la session, puis transforme un refus en réponse. `id` est l'ami visé par l'adresse, `cleAncre` ce qui désigne son image, sa vidéo ou sa pause. */
+function avecSession(traiter: (requete: Request, id: number, cleAncre: string) => Promise<Response>) {
   return async (requete: Request, contexte: Contexte): Promise<Response> => {
     try {
       if (!(await estAdministrateur())) {
@@ -70,17 +70,17 @@ function avecSession(traiter: (requete: Request, id: number, ancre: string) => P
 }
 
 /** Enveloppe de toute requête d'administration qui agit : session, corps JSON et refus. */
-export const requeteAdministrateur = (traiter: (corps: Corps, id: number, ancre: string) => unknown) =>
-  avecSession(async (requete, id, ancre) =>
-    Response.json((await traiter(await lireCorps(requete), id, ancre)) ?? {}),
+export const requeteAdministrateur = (traiter: (corps: Corps, id: number, cleAncre: string) => unknown) =>
+  avecSession(async (requete, id, cleAncre) =>
+    Response.json((await traiter(await lireCorps(requete), id, cleAncre)) ?? {}),
   );
 
 /** Enveloppe d'un dépôt de fichier : le reste de la demande est dans l'adresse. */
 export const depotAdministrateur = (
-  traiter: (contenu: Buffer, parametres: URLSearchParams, id: number, ancre: string) => unknown,
+  traiter: (contenu: Buffer, parametres: URLSearchParams, id: number, cleAncre: string) => unknown,
 ) =>
-  avecSession(async (requete, id, ancre) =>
-    Response.json(await traiter(await lireFichier(requete), new URL(requete.url).searchParams, id, ancre)),
+  avecSession(async (requete, id, cleAncre) =>
+    Response.json(await traiter(await lireFichier(requete), new URL(requete.url).searchParams, id, cleAncre)),
   );
 
 /** Enveloppe d'une lecture par l'administrateur : un fichier, ou l'état des envois. */

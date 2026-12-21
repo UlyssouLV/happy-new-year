@@ -8,6 +8,8 @@ type Options = {
   abandon: AbortSignal;
   /** Combien de temps insister sans que rien n'arrive, en millisecondes. */
   patience: number;
+  /** Attend le retour du réseau aussi longtemps qu'il le faut : seuls les refus du serveur usent la patience. */
+  attendreReseau?: boolean;
   /** Le serveur sait reprendre au milieu du fichier : c'est vrai du son et des vidéos. */
   parPlages: boolean;
   cache?: RequestCache;
@@ -17,10 +19,12 @@ type Options = {
 
 /** Le serveur a répondu que ce fichier n'existe pas, ou plus : insister ne sert à rien. */
 class Absent extends Error {}
+/** Le serveur a répondu, mais n'a pas pu donner le fichier. */
+class Panne extends Error {}
 
 /** Lit un fichier morceau par morceau et reprend après une coupure. Rend son type. */
 export async function telecharger(adresse: string, options: Options): Promise<string> {
-  const { abandon, patience, parPlages, cache, accueillir } = options;
+  const { abandon, patience, attendreReseau, parPlages, cache, accueillir } = options;
   let recu = 0;
   let dernierSigne = performance.now();
   for (;;) {
@@ -33,7 +37,7 @@ export async function telecharger(adresse: string, options: Options): Promise<st
       const headers: HeadersInit = parPlages ? { range: `bytes=${recu}-` } : {};
       const reponse = await fetch(adresse, { signal: essai.signal, headers, cache });
       if (reponse.status >= 400 && reponse.status < 500) throw new Absent(`${adresse} : ${reponse.status}`);
-      if (!reponse.ok) throw new Error(`${adresse} : ${reponse.status}`);
+      if (!reponse.ok) throw new Panne(`${adresse} : ${reponse.status}`);
       if (reponse.status !== 206) recu = 0;
       const total = Number(reponse.headers.get("content-range")?.split("/")[1]) || undefined;
       const lecture = reponse.body!.getReader();
@@ -47,6 +51,7 @@ export async function telecharger(adresse: string, options: Options): Promise<st
       if (total !== undefined && recu < total) throw new Error(`${adresse} : coupé à ${recu} sur ${total}`);
       return reponse.headers.get("content-type") ?? "";
     } catch (erreur) {
+      if (attendreReseau && !(erreur instanceof Panne)) dernierSigne = performance.now();
       if (abandon.aborted || erreur instanceof Absent || performance.now() - dernierSigne > patience) throw erreur;
     } finally {
       clearTimeout(garde);
@@ -100,7 +105,7 @@ export async function nettoyerDisque(aGarder: string[]) {
 export async function garderSurDisque(
   adresse: string,
   { fichier, taille }: { fichier: string; taille: number },
-  { avancer, ...options }: Pick<Options, "abandon" | "patience"> & { avancer: (recu: number, reseau: number) => void },
+  { avancer, ...options }: Pick<Options, "abandon" | "patience" | "attendreReseau"> & { avancer: (recu: number, reseau: number) => void },
 ): Promise<string> {
   const deja = await lireDisque(fichier);
   if (deja && taille && deja.size === taille) {

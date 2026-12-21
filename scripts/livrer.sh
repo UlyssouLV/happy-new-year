@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 . ./.env.livraison
 : "${SERVEUR:?}" "${CONTENEUR:?}"
 
-chemins=(application infra compose.yaml compose.production.yaml)
+. infra/chemins.sh
 [ -z "$(git status --porcelain -- "${chemins[@]}")" ] || echo "Attention : des changements non commités partent aussi."
 
 # Le serveur n'installera seul qu'une Release plus récente que la dernière connue ici, même si ce dossier est plus ancien.

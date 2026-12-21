@@ -17,13 +17,11 @@ import path from "node:path";
 import { ReadableStream } from "node:stream/web";
 import { base } from "./base";
 import { config } from "./config";
+import { ORIGINAUX } from "./originaux";
 
 /** Les sortes de fichiers d'une lettre : leur dossier et leur extension. */
 const EXTENSIONS = { voix: "mp3", images: "webp", videos: "mp4" };
 type Genre = keyof typeof EXTENSIONS;
-
-/** Les vidéos en envoi ou en conversion, sous leur nom définitif. Les sauvegardes laissent ce dossier de côté. */
-const ORIGINAUX = "videos-en-cours";
 
 // Le dossier des données n'est connu qu'au démarrage : la construction n'a pas à le chercher dans le projet.
 const chemin = (genre: Genre | typeof ORIGINAUX, nom = "") =>

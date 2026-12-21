@@ -24,7 +24,7 @@ Une petite application web, hébergée sur un serveur personnel, pour quelques a
 
 ## Ce que vivra un ami
 
-1. **La lettre, le 25 décembre.** Il reçoit un lien sur WhatsApp. Le texte écrit pour lui s’affiche au rythme de la voix de l’auteur, avec des images qui apparaissent sur certains mots.
+1. **La lettre, le 25 décembre.** Il reçoit un lien sur WhatsApp. Le texte écrit pour lui s’affiche au rythme de la voix de l’auteur, avec des images et des vidéos qui apparaissent sur certains mots, et des silences là où l’auteur les a voulus.
 2. **L’interview, à partir du 30 décembre.** Face caméra, il raconte son année et imagine la suivante. Un narrateur pose les questions et rebondit sur ses réponses.
 
 ## Vie privée

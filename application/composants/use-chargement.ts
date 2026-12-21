@@ -4,9 +4,10 @@ import type { Chronologie } from "@/lib/chronologie";
 import type { LettreLue } from "@/lib/lettres";
 import { garderEnMemoire, garderSurDisque, nettoyerDisque } from "./telechargement";
 
-/** Le temps d'insister sans rien recevoir. L'ami peut relancer la voix lui-même ; un souvenir, non. */
+/** Le temps d'insister sans rien recevoir : l'ami peut ensuite relancer la voix lui-même. */
 const PATIENCE_VOIX = 3_000;
-const PATIENCE_SOUVENIR = 30_000;
+/** Un souvenir ne se relance pas : la lettre attend le réseau, et ne s'ouvre sans lui que si le serveur ne peut pas le donner. */
+const INSISTANCE_SOUVENIR = { patience: 30_000, attendreReseau: true };
 /** Le débit se mesure sur les dernières secondes, et ne vaut rien avant les premières. */
 const FENETRE_DEBIT = 10_000;
 const MESURE_MINIMALE = 2_000;
@@ -65,12 +66,12 @@ export function useChargement(lettre: LettreLue, adresse: string, chronologie: C
         try {
           const source = `${adresse}/images/${fichier}`;
           const locale = retenir(
-            await garderEnMemoire(source, { abandon: signal, patience: PATIENCE_SOUVENIR, parPlages: false }),
+            await garderEnMemoire(source, { abandon: signal, ...INSISTANCE_SOUVENIR, parPlages: false }),
           );
           await Object.assign(new Image(), { src: locale }).decode();
           noter(({ arrives }) => ({ arrives: { ...arrives, [fichier]: locale } }));
         } catch {
-          // Elle manquera, ou se redemandera à l'affichage : elle ne retient pas la lettre.
+          // Le serveur ne l'a pas, ou elle est illisible : elle ne retient pas la lettre.
         }
         avancer(1 + rang, 1);
       });
@@ -118,9 +119,9 @@ export function useChargement(lettre: LettreLue, adresse: string, chronologie: C
       for (const video of lettre.videos) {
         const { fichier } = video;
         const source = `${adresse}/videos/${fichier}`;
-        // Une vidéo qui n'arrive pas ne retient pas la lettre : le lecteur la redemandera à son heure.
+        // Une vidéo que le serveur ne peut pas donner ne retient pas la lettre : le lecteur la redemandera à son heure.
         const locale = await garderSurDisque(source, video, {
-          ...{ abandon: signal, patience: PATIENCE_SOUVENIR },
+          ...{ abandon: signal, ...INSISTANCE_SOUVENIR },
           avancer: (recu, reseau) => {
             recus.set(fichier, recu);
             if (reseau) arrivages.push({ quand: performance.now(), octets: reseau });

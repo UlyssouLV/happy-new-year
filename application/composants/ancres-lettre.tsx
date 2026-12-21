@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useState } from "react";
-import { DUREE_MAXIMALE, DUREE_MINIMALE, PAS_DUREE } from "@/lib/chronologie";
+import { DUREE_MAXIMALE, DUREE_MINIMALE, ecrireDuree, PAS_DUREE } from "@/lib/chronologie";
 import type { ImageAncree, PauseAncree, VideoAncree } from "@/lib/lettres";
 import { motsDuTexte } from "@/lib/mots";
 import { ChoixFichier, PHOTOS, VIDEOS } from "./choix-fichier";
@@ -24,13 +24,12 @@ type Props = {
 /** Ce qu'on déplace ou retire : une image ou une vidéo par son fichier, une pause par son numéro. */
 export type Ancre = { genre: "image" | "pause" | "video"; cle: string | number };
 
-const CIBLE = {
-  image: "Touche le mot où placer l’image.",
-  video: "Touche le mot où placer la vidéo.",
-  pause: "Touche le mot que la pause doit suivre.",
+/** Ce qui change d'un genre d'ancre à l'autre : son nom, son adresse sous celle de l'ami, et la consigne pour la placer. */
+export const GENRES: Record<Ancre["genre"], { nom: string; article: string; dossier: string; cible: string }> = {
+  image: { nom: "Image", article: "l’image", dossier: "images", cible: "Touche le mot où placer l’image." },
+  video: { nom: "Vidéo", article: "la vidéo", dossier: "videos", cible: "Touche le mot où placer la vidéo." },
+  pause: { nom: "Pause", article: "la pause", dossier: "pauses", cible: "Touche le mot que la pause doit suivre." },
 };
-
-const secondes = (duree: number) => `${duree.toLocaleString("fr-FR")} s`;
 
 /** La lettre enregistrée, dont chaque mot se touche pour recevoir une image ou une vidéo, et une pause. */
 export function AncresLettre(props: Props) {
@@ -58,7 +57,7 @@ export function AncresLettre(props: Props) {
     ...pauses.map(({ id, position, mot, duree }) => ({
       ancre: { genre: "pause", cle: id } as Ancre,
       position,
-      nom: `La pause de ${secondes(duree)} après « ${mot} »`,
+      nom: `La pause de ${ecrireDuree(duree)} après « ${mot} »`,
       apercu: undefined,
     })),
   ].filter(({ position }) => position === null);
@@ -68,6 +67,10 @@ export function AncresLettre(props: Props) {
     setEnRoute(undefined);
     setChoisi(position);
   }
+
+  const gestes = (ancre: Ancre) => (
+    <GestesAncre ancre={ancre} occupe={occupe} deplacer={setEnRoute} retirer={retirer} />
+  );
 
   return (
     <>
@@ -112,7 +115,7 @@ export function AncresLettre(props: Props) {
 
       {enRoute ? (
         <div className="outils">
-          <p>{CIBLE[enRoute.genre]}</p>
+          <p>{GENRES[enRoute.genre].cible}</p>
           <button type="button" className="discret" onClick={() => setEnRoute(undefined)}>
             Annuler
           </button>
@@ -150,42 +153,12 @@ export function AncresLettre(props: Props) {
             )}
             {video && (
               <p>
-                <button
-                  type="button"
-                  className="discret"
-                  disabled={occupe}
-                  onClick={() => setEnRoute({ genre: "video", cle: video.fichier })}
-                >
-                  Déplacer la vidéo
-                </button>{" "}
-                <button
-                  type="button"
-                  className="discret"
-                  disabled={occupe}
-                  onClick={() => retirer({ genre: "video", cle: video.fichier })}
-                >
-                  Retirer la vidéo
-                </button>
+                {gestes({ genre: "video", cle: video.fichier })}
               </p>
             )}
             {image && (
               <p>
-                <button
-                  type="button"
-                  className="discret"
-                  disabled={occupe}
-                  onClick={() => setEnRoute({ genre: "image", cle: image.fichier })}
-                >
-                  Déplacer l’image
-                </button>{" "}
-                <button
-                  type="button"
-                  className="discret"
-                  disabled={occupe}
-                  onClick={() => retirer({ genre: "image", cle: image.fichier })}
-                >
-                  Retirer l’image
-                </button>
+                {gestes({ genre: "image", cle: image.fichier })}
               </p>
             )}
             <form
@@ -215,22 +188,7 @@ export function AncresLettre(props: Props) {
                 {pause && (
                   <>
                     {" "}
-                    <button
-                      type="button"
-                      className="discret"
-                      disabled={occupe}
-                      onClick={() => setEnRoute({ genre: "pause", cle: pause.id })}
-                    >
-                      Déplacer la pause
-                    </button>{" "}
-                    <button
-                      type="button"
-                      className="discret"
-                      disabled={occupe}
-                      onClick={() => retirer({ genre: "pause", cle: pause.id })}
-                    >
-                      Retirer la pause
-                    </button>
+                    {gestes({ genre: "pause", cle: pause.id })}
                   </>
                 )}
               </p>
@@ -238,6 +196,28 @@ export function AncresLettre(props: Props) {
           </div>
         )
       )}
+    </>
+  );
+}
+
+type PropsGestes = {
+  ancre: Ancre;
+  occupe: boolean;
+  deplacer: (ancre: Ancre) => void;
+  retirer: (ancre: Ancre) => void;
+};
+
+/** Déplacer ou retirer ce que porte le mot choisi. */
+function GestesAncre({ ancre, occupe, deplacer, retirer }: PropsGestes) {
+  const { article } = GENRES[ancre.genre];
+  return (
+    <>
+      <button type="button" className="discret" disabled={occupe} onClick={() => deplacer(ancre)}>
+        Déplacer {article}
+      </button>{" "}
+      <button type="button" className="discret" disabled={occupe} onClick={() => retirer(ancre)}>
+        Retirer {article}
+      </button>
     </>
   );
 }

@@ -138,8 +138,8 @@ export function exigerMot(texte: string, position: unknown, ancre: string) {
   return mot;
 }
 
-/** Une image et une vidéo occupent le même écran : un mot porte l'une ou l'autre. */
-export function exigerMotLibre(ancres: { position: number | null }[], position: number, deja: "image" | "vidéo") {
+/** Un mot porte une pause au plus, et une image ou une vidéo : elles occupent le même écran. */
+export function exigerMotLibre(ancres: { position: number | null }[], position: number, deja: "image" | "vidéo" | "pause") {
   if (ancres.some((ancre) => ancre.position === position)) {
     throw new Refus(422, "mot", `Ce mot a déjà une ${deja}. Retire-la d’abord, ou choisis un autre mot.`);
   }
@@ -162,12 +162,25 @@ export function enregistrerLettre(id: number, { texte, revision, confirmer }: Co
     .immediate();
 }
 
+/** Refuse la première ancre dont le mot a disparu. `nommer` la désigne : « L’image de « Sète » ». */
+function exigerMotsGardes(
+  ancres: { position: number | null; mot: string }[],
+  code: string,
+  nommer: (mot: string) => string,
+) {
+  const perdue = ancres.find(({ position }) => position === null);
+  if (perdue) {
+    throw new Refus(422, code, `${nommer(perdue.mot)} a perdu son mot : replace-la ou retire-la avant de valider.`);
+  }
+}
+
 function exigerVideosPretes(id: number) {
-  for (const { mot, position, etat } of lireVideos(id)) {
+  const videos = lireVideos(id);
+  exigerMotsGardes(videos, "video", (mot) => `La vidéo de « ${mot} »`);
+  for (const { mot, etat } of videos) {
     const refuser = (raison: string) => {
       throw new Refus(422, "video", `La vidéo de « ${mot} » ${raison}`);
     };
-    if (position === null) refuser("a perdu son mot : replace-la ou retire-la avant de valider.");
     if (etat === "envoi") refuser("n’est pas encore arrivée : termine son envoi ou retire-la avant de valider.");
     if (etat === "conversion") refuser("est en conversion : attends qu’elle soit prête avant de valider.");
     if (etat === "echec") refuser("n’a pas pu être convertie : renvoie-la ou retire-la avant de valider.");
@@ -187,22 +200,8 @@ export function validerLettre(id: number, { revision }: Corps) {
       if (ami.etatVoix === "perimee") {
         throw new Refus(422, "voix", "La voix est périmée : le texte a changé depuis. Régénère-la avant de valider.");
       }
-      const perdue = lireImages(id).find(({ position }) => position === null);
-      if (perdue) {
-        throw new Refus(
-          422,
-          "image",
-          `L’image de « ${perdue.mot} » a perdu son mot : replace-la ou retire-la avant de valider.`,
-        );
-      }
-      const orpheline = lirePauses(id).find(({ position }) => position === null);
-      if (orpheline) {
-        throw new Refus(
-          422,
-          "pause",
-          `La pause après « ${orpheline.mot} » a perdu son mot : replace-la ou retire-la avant de valider.`,
-        );
-      }
+      exigerMotsGardes(lireImages(id), "image", (mot) => `L’image de « ${mot} »`);
+      exigerMotsGardes(lirePauses(id), "pause", (mot) => `La pause après « ${mot} »`);
       exigerVideosPretes(id);
       base()
         .prepare(
