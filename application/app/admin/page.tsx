@@ -4,12 +4,14 @@ import { FicheAmi } from "@/composants/fiche-ami";
 import { LiaisonWhatsApp } from "@/composants/liaison-whatsapp";
 import { listerAmis } from "@/lib/amis";
 import { heureCourte } from "@/lib/horloge";
+import { lireVersion } from "@/lib/mises-a-jour";
 import { exigerAdministrateur } from "@/lib/session";
 import { lireWhatsApp } from "@/lib/whatsapp";
 
 export default async function Tableau() {
   await exigerAdministrateur();
   const amis = listerAmis();
+  const enLigne = lireVersion();
   return (
     <>
       <header>
@@ -55,6 +57,13 @@ export default async function Tableau() {
       )}
       <h2>Ajouter un ami</h2>
       <FicheAmi />
+      {enLigne && (
+        <p>
+          <small>
+            Version en ligne : {enLigne.version}, mise à jour le {heureCourte(new Date(enLigne.installeeLe))}
+          </small>
+        </p>
+      )}
     </>
   );
 }

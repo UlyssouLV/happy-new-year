@@ -42,23 +42,26 @@ async function lireFichier(requete: Request): Promise<Buffer> {
   }
   const tropLourd = new Refus(413, "poids", "Ce fichier est trop lourd : 40 Mo au plus.");
   if (Number(requete.headers.get("content-length")) > POIDS_MAXIMAL) throw tropLourd;
-  const contenu = Buffer.from(await requete.arrayBuffer());
+  const recu = await requete.arrayBuffer().catch(() => {
+    throw new Refus(400, "coupure", "La connexion a été coupée pendant l’envoi.");
+  });
+  const contenu = Buffer.from(recu);
   if (contenu.length > POIDS_MAXIMAL) throw tropLourd;
   return contenu;
 }
 
-/** `fichier` est l'image visée par l'adresse, quand il y en a une. */
-type Contexte = { params: Promise<{ id?: string; fichier?: string } | undefined> };
+/** `fichier` est l'image ou la vidéo et `pause` la pause visées par l'adresse, quand il y en a une. */
+type Contexte = { params: Promise<{ id?: string; fichier?: string; pause?: string } | undefined> };
 
-/** Exige la session, puis transforme un refus en réponse. `id` est l'ami visé par l'adresse. */
-function avecSession(traiter: (requete: Request, id: number, fichier: string) => Promise<Response>) {
+/** Exige la session, puis transforme un refus en réponse. `id` est l'ami visé par l'adresse, `cleAncre` ce qui désigne son image, sa vidéo ou sa pause. */
+function avecSession(traiter: (requete: Request, id: number, cleAncre: string) => Promise<Response>) {
   return async (requete: Request, contexte: Contexte): Promise<Response> => {
     try {
       if (!(await estAdministrateur())) {
         throw new Refus(401, "session", "Ta session a expiré. Reconnecte-toi dans un autre onglet, puis réessaie.");
       }
-      const { id, fichier = "" } = (await contexte.params) ?? {};
-      return await traiter(requete, Number(id), fichier);
+      const { id, fichier, pause } = (await contexte.params) ?? {};
+      return await traiter(requete, Number(id), fichier ?? pause ?? "");
     } catch (erreur) {
       if (erreur instanceof Refus) return erreur.reponse;
       throw erreur;
@@ -67,17 +70,17 @@ function avecSession(traiter: (requete: Request, id: number, fichier: string) =>
 }
 
 /** Enveloppe de toute requête d'administration qui agit : session, corps JSON et refus. */
-export const requeteAdministrateur = (traiter: (corps: Corps, id: number, fichier: string) => unknown) =>
-  avecSession(async (requete, id, fichier) =>
-    Response.json((await traiter(await lireCorps(requete), id, fichier)) ?? {}),
+export const requeteAdministrateur = (traiter: (corps: Corps, id: number, cleAncre: string) => unknown) =>
+  avecSession(async (requete, id, cleAncre) =>
+    Response.json((await traiter(await lireCorps(requete), id, cleAncre)) ?? {}),
   );
 
 /** Enveloppe d'un dépôt de fichier : le reste de la demande est dans l'adresse. */
 export const depotAdministrateur = (
-  traiter: (contenu: Buffer, parametres: URLSearchParams, id: number) => Promise<unknown>,
+  traiter: (contenu: Buffer, parametres: URLSearchParams, id: number, cleAncre: string) => unknown,
 ) =>
-  avecSession(async (requete, id) =>
-    Response.json(await traiter(await lireFichier(requete), new URL(requete.url).searchParams, id)),
+  avecSession(async (requete, id, cleAncre) =>
+    Response.json(await traiter(await lireFichier(requete), new URL(requete.url).searchParams, id, cleAncre)),
   );
 
 /** Enveloppe d'une lecture par l'administrateur : un fichier, ou l'état des envois. */

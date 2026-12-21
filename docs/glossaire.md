@@ -1,11 +1,18 @@
 # Glossary
 
 - **Ami** : une personne choisie à la main, qui reçoit une lettre puis une invitation. Il n’y a pas d’inscription ouverte.
-- **Lettre** : un texte écrit pour un seul ami, lu par la voix clonée de son auteur. À l’écran, le texte s’écrit au rythme de la voix et des images apparaissent sur certains mots.
+- **Lettre** : un texte écrit pour un seul ami, lu par la voix clonée de son auteur. À l’écran, le texte s’écrit au rythme de la voix et des souvenirs apparaissent sur certains mots. Des pauses et des vidéos peuvent arrêter la voix.
+- **Ancre** : une image, une vidéo ou une pause placée sur un mot de la lettre. Elle suit son mot quand le texte change.
+- **Souvenir** : une image ou une vidéo ancrée, telle que l’ami la voit. Une pause n’en est pas un.
 - **Image ancrée** : une image placée sur un mot de la lettre, affichée quand la voix atteint ce mot.
 - **Voix clonée** : la voix de l’auteur reproduite par une IA. Elle lit la lettre, est enregistrée à l’avance et n’est pas celle du narrateur.
-- **Validation** : le geste par lequel l’administrateur déclare une lettre prête. Sans elle, la lettre ne part pas et ne s’ouvre pas.
-- **Envoi** : le message WhatsApp qui apporte son lien à un ami, à une heure choisie. Il ne part jamais deux fois automatiquement.
+- **Pause** : un silence placé après un mot de la lettre, de la durée choisie par l’auteur. Le texte s’arrête et l’image reste. Quand l’ami arrête lui-même la lecture, on dit qu’elle est **suspendue**.
+- **Vidéo ancrée** : une vidéo placée sur un mot de la lettre. Elle se joue avec son son quand la voix a dit ce mot ; la voix reprend à sa fin.
+- **Arrêt** : le temps d’une pause ou d’une vidéo, pendant lequel la voix se tait.
+- **Chronologie** : la suite voix, pauses et vidéos d’une lettre. L’affichage s’en déduit à tout instant.
+- **Cachet de cire** : le sceau de l’enveloppe, sur la page de l’ami. Il se remplit pendant que la lettre arrive, puis devient « Ouvrir ma lettre » quand la lecture est garantie sans coupure.
+- **Validation** : le geste par lequel l’administrateur déclare une lettre prête. Sans elle, la lettre ne part pas et ne s’ouvre pas. « Repasser en brouillon » la retire ; après l’ouverture, l’ami garde sa copie jusqu’à la suivante.
+- **Envoi** : le message WhatsApp qui apporte son lien à un ami, à une heure choisie. Il ne part jamais deux fois automatiquement. Pour une vidéo, on dit toujours **envoi d’une vidéo** : son transfert vers le serveur, par morceaux, qui reprend après une coupure.
 - **File** : les envois qui attendent leur heure. Un problème la suspend ; seul l’administrateur la reprend.
 - **Première ouverture** : le moment où l’ami touche « Ouvrir ma lettre » pour la première fois. Les suivantes ne sont pas notées.
 - **Lien personnel** : l’adresse secrète propre à un ami, qui ouvre sa lettre et son interview.

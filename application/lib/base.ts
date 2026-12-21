@@ -104,6 +104,49 @@ const MIGRATIONS = [
   -- Depuis quand \`etat\` n'a pas changé.
   ALTER TABLE whatsapp ADD COLUMN depuis TEXT;
   `,
+  `
+  -- Les pauses de travail, posées après un mot. \`position\` et \`mot\` : comme pour une image. \`duree\` est en secondes.
+  CREATE TABLE pauses (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ami_id INTEGER NOT NULL REFERENCES amis(id) ON DELETE CASCADE,
+    position INTEGER,
+    mot TEXT NOT NULL,
+    duree REAL NOT NULL
+  );
+  CREATE INDEX pauses_par_ami ON pauses (ami_id);
+  ALTER TABLE copies_validees ADD COLUMN pauses TEXT NOT NULL DEFAULT '[]';
+  `,
+  `
+  -- Les vidéos de travail. \`position\` et \`mot\` : comme pour une image. États : voir EtatVideo dans lettres.ts.
+  CREATE TABLE videos (
+    fichier TEXT PRIMARY KEY,
+    ami_id INTEGER NOT NULL REFERENCES amis(id) ON DELETE CASCADE,
+    position INTEGER,
+    mot TEXT NOT NULL,
+    etat TEXT NOT NULL DEFAULT 'envoi',
+    -- Le fichier choisi, tel que le navigateur le décrit : il permet de le reconnaître pour reprendre son envoi.
+    nom TEXT NOT NULL,
+    taille INTEGER NOT NULL,
+    modifie_le INTEGER NOT NULL,
+    -- Pourquoi la conversion a échoué.
+    raison TEXT
+  );
+  CREATE INDEX videos_par_ami ON videos (ami_id);
+  ALTER TABLE copies_validees ADD COLUMN videos TEXT NOT NULL DEFAULT '[]';
+  `,
+  `
+  -- La vidéo convertie, telle que l'ami la télécharge : son poids en octets et sa durée en secondes.
+  ALTER TABLE videos ADD COLUMN taille_convertie INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE videos ADD COLUMN duree REAL NOT NULL DEFAULT 0;
+  `,
+  `
+  -- La dernière installation automatique qui a échoué. Ce qui est en ligne se lit dans l'image : voir mises-a-jour.ts.
+  CREATE TABLE mise_a_jour_ratee (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    version TEXT NOT NULL,
+    ratee_le TEXT NOT NULL
+  );
+  `,
 ];
 
 function ouvrir() {

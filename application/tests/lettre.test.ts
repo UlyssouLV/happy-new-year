@@ -22,6 +22,9 @@ const enregistrer = (texte: string, revision: number, options = {}) =>
 
 const valider = (revision: number) => admin.envoyer("POST", `/api/admin/amis/${ami.id}/lettre/validation`, { revision });
 
+const repasserEnBrouillon = (revision: number, options = {}) =>
+  admin.envoyer("DELETE", `/api/admin/amis/${ami.id}/lettre/validation`, { revision, ...options });
+
 /** Génère la voix puis valide. La génération compte comme une modification : elle augmente la révision de 1. */
 async function genererEtValider(revision: number, options = {}) {
   const voix = await admin.envoyer("POST", `/api/admin/amis/${ami.id}/voix`, { revision, ...options });
@@ -162,6 +165,47 @@ test("après l'ouverture, corriger demande une confirmation et l'ami garde la co
   vue = (await lire()).html;
   expect(vue).toContain("Texte corrigé deux fois");
   expect(vue).not.toContain("Texte validé");
+});
+
+test("avant l'ouverture, repasser en brouillon retire la validation sans toucher au texte ni à la voix", async () => {
+  await enregistrer("Texte validé", 0);
+  const validee = await (await genererEtValider(1)).json();
+  // Un onglet qui n'a pas vu la dernière version ne retire rien.
+  expect((await repasserEnBrouillon(1)).status).toBe(409);
+  expect(await etatAffiche()).toBe("validee");
+
+  const reponse = await repasserEnBrouillon(2);
+  expect(reponse.status).toBe(200);
+  expect(await reponse.json()).toMatchObject({
+    etat: "brouillon",
+    etatVoix: "a-jour",
+    fichierVoix: validee.fichierVoix,
+  });
+  expect(await etatAffiche()).toBe("brouillon");
+  expect(await texteRetrouve()).toBe("Texte validé");
+  app.regler(APRES_OUVERTURE);
+  expect((await lire()).html).not.toContain("Texte validé");
+});
+
+test("après l'ouverture, repasser en brouillon demande une confirmation et l'ami garde sa copie", async () => {
+  await enregistrer("Texte validé", 0);
+  expect((await genererEtValider(1)).status).toBe(200);
+  app.regler(APRES_OUVERTURE);
+
+  const refus = await repasserEnBrouillon(2);
+  expect(refus.status).toBe(409);
+  expect((await refus.json()).code).toBe("confirmation");
+  expect(await etatAffiche()).toBe("validee");
+
+  expect((await repasserEnBrouillon(2, { confirmer: true })).status).toBe(200);
+  expect(await etatAffiche()).toBe("correction");
+  expect((await lire()).html).toContain("Texte validé");
+
+  // La correction est en cours : la suite ne redemande rien, et l'ami la reçoit une fois validée.
+  expect((await enregistrer("Texte corrigé", 3)).status).toBe(200);
+  expect((await lire()).html).toContain("Texte validé");
+  expect((await genererEtValider(4)).status).toBe(200);
+  expect((await lire()).html).toContain("Texte corrigé");
 });
 
 test("un lien faux affiche une page neutre, la même pour tous", async () => {

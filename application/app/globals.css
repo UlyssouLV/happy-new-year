@@ -179,8 +179,28 @@ audio {
   background: #d5e8dc;
 }
 
+.mots button[data-video] {
+  background: #f6e3ae;
+}
+
+.mots button[data-pause] {
+  border-bottom: 2px dashed var(--accent);
+}
+
 .mots button[aria-pressed="true"] {
   outline: 2px solid var(--accent);
+}
+
+.suivi {
+  margin: 1rem 0;
+  padding: 0.2rem 1rem 0.8rem;
+  border: 1px solid var(--trait);
+  border-radius: 4px;
+}
+
+.suivi progress {
+  width: 100%;
+  accent-color: var(--accent);
 }
 
 /* Ce qu'on peut faire du mot touché, toujours sous la main. */
@@ -200,6 +220,7 @@ audio {
 }
 
 .outils img,
+.outils video,
 .avertissement img {
   display: block;
   max-width: 100%;

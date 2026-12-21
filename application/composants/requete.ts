@@ -19,7 +19,14 @@ export const envoyer = <T>(methode: string, chemin: string, corps: unknown = {})
   });
 
 /** Dépose un fichier tel quel ; le serveur reconnaît lui-même son format. */
-export const deposer = <T>(chemin: string, fichier: File) =>
-  demander<T>(chemin, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: fichier });
+export const deposer = <T>(chemin: string, contenu: File | ArrayBuffer, signal?: AbortSignal) =>
+  demander<T>(chemin, {
+    method: "POST",
+    headers: { "content-type": "application/octet-stream" },
+    body: contenu,
+    signal,
+  });
 
-export const lire = <T>(chemin: string) => demander<T>(chemin, {});
+/** Une lecture est courte : sans réponse, par exemple après une mise en veille, elle échoue et peut être refaite. */
+const DELAI_LECTURE = 15_000;
+export const lire = <T>(chemin: string) => demander<T>(chemin, { signal: AbortSignal.timeout(DELAI_LECTURE) });

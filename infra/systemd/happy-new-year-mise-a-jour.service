@@ -1,0 +1,9 @@
+[Unit]
+Description=Mise à jour automatique de Happy New Year
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/bash /opt/happy-new-year/code/infra/mettre-a-jour.sh

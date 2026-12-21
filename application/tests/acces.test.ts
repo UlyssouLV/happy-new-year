@@ -22,6 +22,7 @@ test("sans session, aucune requête d'administration n'est acceptée", async () 
     ["DELETE", "/api/admin/amis/1"],
     ["PUT", "/api/admin/amis/1/lettre"],
     ["POST", "/api/admin/amis/1/lettre/validation"],
+    ["DELETE", "/api/admin/amis/1/lettre/validation"],
     ["POST", "/api/admin/amis/1/voix"],
     ["PATCH", "/api/admin/amis/1/envoi"],
     ["POST", "/api/admin/whatsapp/liaison"],

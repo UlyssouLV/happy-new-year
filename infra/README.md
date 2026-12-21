@@ -5,13 +5,35 @@ L'application tourne dans un conteneur Incus à part, sous Docker Compose, avec 
 | Fichier | Rôle |
 |---|---|
 | `../scripts/livrer.sh` | Livre une version, depuis le poste de l'administrateur |
-| `installer.sh` | Lancé dans le conteneur par `livrer.sh` : construit, remplace, attend que l'application réponde |
+| `installer.sh` | Lancé dans le conteneur par `livrer.sh` ou `mettre-a-jour.sh` : construit, remplace, attend que l'application réponde, et revient à l'ancienne version en cas d'échec |
+| `mettre-a-jour.sh` | Lancé dans le conteneur toutes les 5 minutes : installe la nouvelle Release, s'il y en a une |
+| `chemins.sh` | Ce qui part sur le serveur, lu par `livrer.sh` et `mettre-a-jour.sh` |
 | `preparer.sh` | Crée et prépare le conteneur, une fois, sur l'hôte |
 | `caddy/Caddyfile` | Le HTTPS, son certificat et l'adresse réelle du visiteur |
-| `systemd/` | La sauvegarde de chaque nuit, à 3 h 30 à Paris |
+| `systemd/` | La sauvegarde de chaque nuit, à 3 h 30 à Paris, et la minuterie des mises à jour |
 | `../compose.production.yaml` | Ce que la production ajoute à `compose.yaml` |
 
-## Livrer une version
+## Les mises à jour automatiques
+
+Toutes les 5 minutes, le serveur demande à GitHub la liste des Releases du dépôt public, sans jeton. Il installe la plus récente si :
+
+- elle est **définitive** : `vX.Y.Z`, ni pré-release ni brouillon ;
+- elle est plus récente que la dernière connue quand la version en ligne a été installée ;
+- aucun envoi WhatsApp n'est en cours, en retard ou prévu dans les 15 minutes. Sinon, un passage suivant s'en charge. Un envoi en retard dans une file suspendue retient donc la mise à jour jusqu'à la reprise de la file. C'est revérifié une fois la version construite, juste avant de redémarrer : si un envoi est devenu proche entre-temps, l'ancienne version continue et ce n'est pas un échec.
+
+Si l'installation échoue, l'ancienne version reste en ligne (ou y revient, si la nouvelle ne démarre pas) et l'administration affiche un bandeau jusqu'à la réussite suivante. Le serveur réessaie la même version une heure plus tard ; une version corrigée s'installe sans attendre. Le bas du tableau de l'administration dit la version en ligne et la date de sa mise à jour.
+
+```sh
+incus exec <conteneur> -- journalctl -u happy-new-year-mise-a-jour             # lire ce qui s'est passé
+incus exec <conteneur> -- systemctl start happy-new-year-mise-a-jour           # vérifier maintenant
+incus exec <conteneur> -- systemctl stop happy-new-year-mise-a-jour.timer      # suspendre, jusqu'au redémarrage ou à la prochaine installation
+```
+
+Rien n'est ouvert sur le réseau et GitHub ne reçoit aucune clé. La minuterie est posée par `installer.sh` : un serveur qui ne l'a pas encore la reçoit à la prochaine livraison à la main.
+
+## Livrer une version à la main
+
+C'est le secours, et la première installation :
 
 ```sh
 ./scripts/livrer.sh
@@ -24,7 +46,9 @@ SERVEUR=<alias SSH du serveur>
 CONTENEUR=happy-new-year
 ```
 
-Une construction ratée laisse l'ancienne version en place. Les données, dont la session WhatsApp, sont dans le volume Docker `happy-new-year_donnees`, que la livraison ne touche pas.
+Le script n'attend pas la fin des envois. Il part du dossier tel qu'il est : livrer une ancienne version est un retour en arrière, que seule une Release publiée ensuite remplacera.
+
+Une installation ratée laisse l'ancienne version en place. Les données, dont la session WhatsApp, sont dans le volume Docker `happy-new-year_donnees`, que la livraison ne touche pas.
 
 ## La configuration du serveur
 
@@ -93,6 +117,8 @@ incus exec <conteneur> -- journalctl -u happy-new-year-sauvegarde       # lire l
 ```
 
 La session WhatsApp (`whatsapp.sqlite`) n'y est pas : elle donne accès au compte.
+
+Une vidéo encore en envoi ou en conversion n'y est pas non plus : après une restauration, l'administration demande de la renvoyer.
 
 Pour relire une sauvegarde à part, sans toucher à la production, dans le conteneur :
 

@@ -78,6 +78,16 @@ test("la session WhatsApp, qui donne accès au compte, n'entre pas dans les sauv
   expect(readdirSync(path.join(sauvegardes, copie))).toEqual(["lettres.sqlite"]);
 });
 
+test("une vidéo prête est sauvegardée, mais pas les originaux en envoi ou en conversion", () => {
+  for (const dossier of ["videos", "videos-en-cours"]) {
+    mkdirSync(path.join(app.donnees, dossier), { recursive: true });
+    writeFileSync(path.join(app.donnees, dossier, "souvenir.mp4"), "vidéo");
+  }
+  sauvegarder();
+  const [copie] = readdirSync(sauvegardes);
+  expect(readdirSync(path.join(sauvegardes, copie)).sort()).toEqual(["lettres.sqlite", "videos"]);
+});
+
 test("les sauvegardes de plus de 14 jours sont supprimées, et rien d'autre", () => {
   const jour = 24 * 3600 * 1000;
   const debut = new Date(AVANT_OUVERTURE).getTime();

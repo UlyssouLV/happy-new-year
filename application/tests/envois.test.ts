@@ -269,6 +269,16 @@ test("une lettre non validée est retenue et signalée, les suivantes partent, e
   expect(recus()).toEqual(["+33639980002", "+33639980001"]);
 });
 
+test("une lettre repassée en brouillon avant son heure est retenue", async () => {
+  const camille = await ajouterValide("Camille");
+  const retrait = await admin.envoyer("DELETE", `/api/admin/amis/${camille.id}/lettre/validation`, { revision: 2 });
+  expect(retrait.status).toBe(200);
+  app.regler(OUVERTURE);
+  demarrerRelie();
+  await jusqua(async () => expect(await envoi("Camille")).toContain("Retenu"));
+  expect(recus()).toEqual([]);
+});
+
 test("modifier une lettre validée avant son heure la retient", async () => {
   const camille = await ajouterValide("Camille");
   await admin.envoyer("PUT", `/api/admin/amis/${camille.id}/lettre`, { texte: "Autre texte.", revision: 2 });
@@ -507,7 +517,11 @@ test("les amis inscrits avant l'arrivée des envois reçoivent chacun leur heure
   for (const prenom of ["Camille", "Alix", "Sacha"]) await ajouter(prenom);
   await app.arreter();
   const ancienne = new Database(path.join(app.donnees, "lettres.sqlite"));
-  ancienne.exec("DROP TABLE envois; DROP TABLE whatsapp; PRAGMA user_version = 3");
+  ancienne.exec(
+    `DROP TABLE envois; DROP TABLE whatsapp; DROP TABLE pauses; ALTER TABLE copies_validees DROP COLUMN pauses;
+     DROP TABLE videos; ALTER TABLE copies_validees DROP COLUMN videos; DROP TABLE mise_a_jour_ratee;
+     PRAGMA user_version = 3`,
+  );
   ancienne.close();
 
   await app.lancer();

@@ -7,6 +7,8 @@ COPY . .
 RUN npm run build && npm prune --omit=dev
 
 FROM node:24-slim
+# Convertit les vidéos.
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
 WORKDIR /application
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 DOSSIER_DONNEES=/donnees
 # Le volume reprend ce propriétaire à sa création : l'application écrit sans être root.
