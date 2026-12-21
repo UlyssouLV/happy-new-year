@@ -4,6 +4,9 @@
 - **Lettre** : un texte écrit pour un seul ami, lu par la voix clonée de son auteur. À l’écran, le texte s’écrit au rythme de la voix et des images apparaissent sur certains mots.
 - **Image ancrée** : une image placée sur un mot de la lettre, affichée quand la voix atteint ce mot.
 - **Voix clonée** : la voix de l’auteur reproduite par une IA. Elle lit la lettre, est enregistrée à l’avance et n’est pas celle du narrateur.
+- **Pause** : un silence placé après un mot de la lettre, de la durée choisie par l’auteur. Le texte s’arrête et l’image reste.
+- **Vidéo ancrée** : une vidéo placée sur un mot de la lettre. Elle se joue avec son son quand la voix a dit ce mot ; la voix reprend à sa fin.
+- **Chronologie** : la suite voix, pauses et vidéos d’une lettre. L’affichage s’en déduit à tout instant.
 - **Validation** : le geste par lequel l’administrateur déclare une lettre prête. Sans elle, la lettre ne part pas et ne s’ouvre pas.
 - **Envoi** : le message WhatsApp qui apporte son lien à un ami, à une heure choisie. Il ne part jamais deux fois automatiquement.
 - **File** : les envois qui attendent leur heure. Un problème la suspend ; seul l’administrateur la reprend.
