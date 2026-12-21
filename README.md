@@ -4,15 +4,14 @@
 
 <!-- sync:avancement-feuille-de-route -->
 <p align="center">
-  <a href="docs/dev/feuille-de-route/feuille-de-route-dev.md"><img src="docs/img/avancement-feuille-de-route.svg" alt="Feuille de route : 33 % (1 versions livrées sur 3, 2 restantes)" width="760" /></a>
+  <a href="docs/dev/feuille-de-route/feuille-de-route-dev.md"><img src="docs/img/avancement-feuille-de-route.svg" alt="Feuille de route : 67 % (2 versions livrées sur 3, 1 restantes)" width="760" /></a>
 </p>
 <p align="center">
-  <b>Ouvrables maintenant</b><br />
-  Pauses et vidéos dans la lettre <i>(Prochaine)</i><br />
-  L’interview
+  <b>Ouvrable maintenant</b><br />
+  L’interview <i>(Prochaine)</i>
 </p>
 <p align="center">
-  <a href="docs/dev/feuille-de-route/feuille-de-route-dev.md"><img src="https://img.shields.io/badge/ouvrables-2-1b6b3a?style=for-the-badge" alt="2 versions ouvrables" /></a>
+  <a href="docs/dev/feuille-de-route/feuille-de-route-dev.md"><img src="https://img.shields.io/badge/ouvrables-1-1b6b3a?style=for-the-badge" alt="1 versions ouvrables" /></a>
   <a href="docs/dev/feuille-de-route/feuille-de-route-dev.md"><img src="https://img.shields.io/badge/bloqu%C3%A9es-0-1e3a5f?style=for-the-badge" alt="0 versions bloquées" /></a>
   <a href="docs/dev/feuille-de-route/feuille-de-route-dev.md"><img src="https://img.shields.io/badge/feuille_de_route-%E2%86%92-0f2338?style=for-the-badge" alt="Toute la feuille de route" /></a>
 </p>
@@ -20,7 +19,7 @@
 
 Une petite application web, hébergée sur un serveur personnel, pour quelques amis proches à la veille de 2027 : la dernière année d’études et l’entrée dans la vie active.
 
-> La lettre est prête (version 0.1.0). L’interview reste à construire.
+> La lettre est prête, avec ses pauses et ses vidéos (version 0.2.0). L’interview reste à construire.
 
 ## Ce que vivra un ami
 
