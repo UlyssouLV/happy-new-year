@@ -2,44 +2,58 @@
 
 import { Fragment, useState } from "react";
 import { DUREE_MAXIMALE, DUREE_MINIMALE, PAS_DUREE } from "@/lib/chronologie";
-import type { ImageAncree, PauseAncree } from "@/lib/lettres";
+import type { ImageAncree, PauseAncree, VideoAncree } from "@/lib/lettres";
 import { motsDuTexte } from "@/lib/mots";
-
-const FORMATS = "image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif";
+import { ChoixFichier, PHOTOS, VIDEOS } from "./choix-fichier";
 
 type Props = {
   texte: string;
   images: ImageAncree[];
   pauses: PauseAncree[];
-  /** Où lire une image : `${adresse}/${fichier}`. */
+  videos: VideoAncree[];
+  /** Les images et les vidéos sont dessous. */
   adresse: string;
   occupe: boolean;
   ancrerImage: (position: number, photo: File) => void;
+  ancrerVideo: (position: number, video: File) => void;
   poserPause: (position: number, duree: number) => void;
   deplacer: (ancre: Ancre, position: number) => void;
   retirer: (ancre: Ancre) => void;
 };
 
-/** Ce qu'on déplace ou retire : une image par son fichier, une pause par son numéro. */
-export type Ancre = { genre: "image" | "pause"; cle: string | number };
+/** Ce qu'on déplace ou retire : une image ou une vidéo par son fichier, une pause par son numéro. */
+export type Ancre = { genre: "image" | "pause" | "video"; cle: string | number };
+
+const CIBLE = {
+  image: "Touche le mot où placer l’image.",
+  video: "Touche le mot où placer la vidéo.",
+  pause: "Touche le mot que la pause doit suivre.",
+};
 
 const secondes = (duree: number) => `${duree.toLocaleString("fr-FR")} s`;
 
-/** La lettre enregistrée, dont chaque mot se touche pour recevoir une image, une pause ou les deux. */
+/** La lettre enregistrée, dont chaque mot se touche pour recevoir une image ou une vidéo, et une pause. */
 export function AncresLettre(props: Props) {
-  const { texte, images, pauses, adresse, occupe, ancrerImage, poserPause, deplacer, retirer } = props;
+  const { texte, images, pauses, videos, adresse, occupe, ancrerImage, ancrerVideo, poserPause, deplacer, retirer } = props;
   const [choisi, setChoisi] = useState<number>();
   const [enRoute, setEnRoute] = useState<Ancre>();
   const mots = motsDuTexte(texte);
   const motChoisi = mots.find(({ position }) => position === choisi);
   const image = images.find(({ position }) => position !== null && position === choisi);
   const pause = pauses.find(({ position }) => position !== null && position === choisi);
+  const video = videos.find(({ position }) => position !== null && position === choisi);
   const perdues = [
     ...images.map(({ fichier, position, mot }) => ({
       ancre: { genre: "image", cle: fichier } as Ancre,
       position,
       nom: `L’image de « ${mot} »`,
-      apercu: `${adresse}/${fichier}`,
+      apercu: `${adresse}/images/${fichier}`,
+    })),
+    ...videos.map(({ fichier, position, mot }) => ({
+      ancre: { genre: "video", cle: fichier } as Ancre,
+      position,
+      nom: `La vidéo de « ${mot} »`,
+      apercu: undefined,
     })),
     ...pauses.map(({ id, position, mot, duree }) => ({
       ancre: { genre: "pause", cle: id } as Ancre,
@@ -73,8 +87,8 @@ export function AncresLettre(props: Props) {
       ))}
 
       <p>
-        Touche un mot pour y ancrer une image ou placer une pause après lui. Un mot surligné a une image, un mot
-        souligné est suivi d’une pause.
+        Touche un mot pour y ancrer une image ou une vidéo, ou placer une pause après lui. Un mot surligné en vert a une
+        image, en jaune une vidéo ; un mot souligné est suivi d’une pause.
       </p>
       <div className="mots">
         {texte.slice(0, mots[0]?.position)}
@@ -85,6 +99,7 @@ export function AncresLettre(props: Props) {
               disabled={occupe}
               aria-pressed={mot.position === choisi}
               data-image={images.some(({ position }) => position === mot.position) || undefined}
+              data-video={videos.some(({ position }) => position === mot.position) || undefined}
               data-pause={pauses.some(({ position }) => position === mot.position) || undefined}
               onClick={() => toucher(mot.position)}
             >
@@ -97,7 +112,7 @@ export function AncresLettre(props: Props) {
 
       {enRoute ? (
         <div className="outils">
-          <p>{enRoute.genre === "image" ? "Touche le mot où placer l’image." : "Touche le mot que la pause doit suivre."}</p>
+          <p>{CIBLE[enRoute.genre]}</p>
           <button type="button" className="discret" onClick={() => setEnRoute(undefined)}>
             Annuler
           </button>
@@ -106,20 +121,53 @@ export function AncresLettre(props: Props) {
         motChoisi && (
           <div className="outils">
             <p>« {motChoisi.texte} »</p>
-            {image && <img src={`${adresse}/${image.fichier}`} alt={`Image ancrée sur ${motChoisi.texte}`} />}
-            <label>
-              {image ? "Remplacer" : "Choisir une photo"}
-              <input
-                type="file"
-                accept={FORMATS}
-                disabled={occupe}
-                onChange={({ target }) => {
-                  const photo = target.files?.[0];
-                  if (photo) ancrerImage(motChoisi.position, photo);
-                  target.value = ""; // pour pouvoir redonner la même photo après un échec
-                }}
+            {image && <img src={`${adresse}/images/${image.fichier}`} alt={`Image ancrée sur ${motChoisi.texte}`} />}
+            {video?.etat === "prete" && (
+              <video
+                key={video.fichier}
+                aria-label={`Vidéo ancrée sur ${motChoisi.texte}`}
+                controls
+                playsInline
+                preload="metadata"
+                src={`${adresse}/videos/${video.fichier}`}
               />
-            </label>
+            )}
+            {!video && (
+              <ChoixFichier
+                libelle={image ? "Remplacer" : "Choisir une photo"}
+                formats={PHOTOS}
+                occupe={occupe}
+                choisir={(photo) => ancrerImage(motChoisi.position, photo)}
+              />
+            )}
+            {!image && (
+              <ChoixFichier
+                libelle={video ? "Remplacer la vidéo" : "Choisir une vidéo (5 Go au plus)"}
+                formats={VIDEOS}
+                occupe={occupe}
+                choisir={(source) => ancrerVideo(motChoisi.position, source)}
+              />
+            )}
+            {video && (
+              <p>
+                <button
+                  type="button"
+                  className="discret"
+                  disabled={occupe}
+                  onClick={() => setEnRoute({ genre: "video", cle: video.fichier })}
+                >
+                  Déplacer la vidéo
+                </button>{" "}
+                <button
+                  type="button"
+                  className="discret"
+                  disabled={occupe}
+                  onClick={() => retirer({ genre: "video", cle: video.fichier })}
+                >
+                  Retirer la vidéo
+                </button>
+              </p>
+            )}
             {image && (
               <p>
                 <button

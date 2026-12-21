@@ -116,6 +116,24 @@ const MIGRATIONS = [
   CREATE INDEX pauses_par_ami ON pauses (ami_id);
   ALTER TABLE copies_validees ADD COLUMN pauses TEXT NOT NULL DEFAULT '[]';
   `,
+  `
+  -- Les vidéos de travail. \`position\` et \`mot\` : comme pour une image. États : voir EtatVideo dans lettres.ts.
+  CREATE TABLE videos (
+    fichier TEXT PRIMARY KEY,
+    ami_id INTEGER NOT NULL REFERENCES amis(id) ON DELETE CASCADE,
+    position INTEGER,
+    mot TEXT NOT NULL,
+    etat TEXT NOT NULL DEFAULT 'envoi',
+    -- Le fichier choisi, tel que le navigateur le décrit : il permet de le reconnaître pour reprendre son envoi.
+    nom TEXT NOT NULL,
+    taille INTEGER NOT NULL,
+    modifie_le INTEGER NOT NULL,
+    -- Pourquoi la conversion a échoué.
+    raison TEXT
+  );
+  CREATE INDEX videos_par_ami ON videos (ami_id);
+  ALTER TABLE copies_validees ADD COLUMN videos TEXT NOT NULL DEFAULT '[]';
+  `,
 ];
 
 function ouvrir() {

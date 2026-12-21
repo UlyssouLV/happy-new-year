@@ -2,7 +2,15 @@ import { exigerAmi } from "./amis";
 import { type Corps, Refus } from "./api";
 import { base } from "./base";
 import { ecrireFichier } from "./fichiers";
-import { exigerConfirmation, exigerMot, exigerRevision, lireImages, modifierAncres } from "./lettres";
+import {
+  exigerConfirmation,
+  exigerMot,
+  exigerMotLibre,
+  exigerRevision,
+  lireImages,
+  lireVideos,
+  modifierAncres,
+} from "./lettres";
 import { preparerPhoto } from "./photos";
 
 export function exigerImage(id: number, fichier: string) {
@@ -17,10 +25,11 @@ export async function ancrerImage(id: number, photo: Buffer, corps: Corps) {
   const ami = exigerAmi(id);
   exigerRevision(ami.revision, corps.revision);
   exigerConfirmation(ami.etat, corps.confirmer);
-  exigerMot(ami.texte, corps.position, "Une image");
+  exigerMotLibre(lireVideos(id), exigerMot(ami.texte, corps.position, "Une image").position, "vidéo");
   const image = await preparerPhoto(photo);
   return modifierAncres(id, corps, (texte) => {
     const { position, texte: mot } = exigerMot(texte, corps.position, "Une image");
+    exigerMotLibre(lireVideos(id), position, "vidéo");
     base().prepare("DELETE FROM images WHERE ami_id = ? AND position = ?").run(id, position);
     base()
       .prepare("INSERT INTO images (fichier, ami_id, position, mot) VALUES (?, ?, ?, ?)")
@@ -32,9 +41,8 @@ export function deplacerImage(id: number, fichier: string, corps: Corps) {
   return modifierAncres(id, corps, (texte) => {
     exigerImage(id, fichier);
     const { position, texte: mot } = exigerMot(texte, corps.position, "Une image");
-    if (lireImages(id).some((image) => image.position === position && image.fichier !== fichier)) {
-      throw new Refus(422, "mot", "Ce mot a déjà une image. Retire-la d’abord, ou choisis un autre mot.");
-    }
+    exigerMotLibre(lireImages(id).filter((image) => image.fichier !== fichier), position, "image");
+    exigerMotLibre(lireVideos(id), position, "vidéo");
     base().prepare("UPDATE images SET position = ?, mot = ? WHERE fichier = ?").run(position, mot, fichier);
   });
 }

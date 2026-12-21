@@ -94,6 +94,8 @@ incus exec <conteneur> -- journalctl -u happy-new-year-sauvegarde       # lire l
 
 La session WhatsApp (`whatsapp.sqlite`) n'y est pas : elle donne accès au compte.
 
+Une vidéo encore en envoi ou en conversion n'y est pas non plus : après une restauration, l'administration demande de la renvoyer.
+
 Pour relire une sauvegarde à part, sans toucher à la production, dans le conteneur :
 
 ```sh

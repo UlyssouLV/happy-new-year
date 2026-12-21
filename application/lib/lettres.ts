@@ -3,7 +3,7 @@ import { suivreMots } from "./ancres";
 import { type Corps, Refus } from "./api";
 import { base } from "./base";
 import { config } from "./config";
-import { effacerFichiersInutiles } from "./fichiers";
+import { effacerFichiersInutiles, tailleRecue } from "./fichiers";
 import { maintenant } from "./horloge";
 import { type Mot, motsDuTexte } from "./mots";
 
@@ -41,15 +41,46 @@ export const lirePauses = (id: number) =>
 const pausesPlacees = (id: number): PausePlacee[] =>
   lirePauses(id).flatMap(({ position, duree }) => (position === null ? [] : [{ position, duree }]));
 
-export const resume = (id: number) => {
-  const { revision, etat, etatVoix, fichierVoix } = exigerAmi(id);
-  return { revision, etat, etatVoix, fichierVoix, images: lireImages(id), pauses: lirePauses(id) };
+/** En envoi, en conversion, prête à être lue, ou refusée par la conversion : `raison` dit alors pourquoi. */
+export type EtatVideo = "envoi" | "conversion" | "prete" | "echec";
+
+/** Une vidéo de la lettre de travail. `nom`, `taille` et `modifieLe` décrivent le fichier choisi, dont `recu` octets sont arrivés. */
+export type VideoAncree = {
+  fichier: string;
+  position: number | null;
+  mot: string;
+  etat: EtatVideo;
+  nom: string;
+  taille: number;
+  modifieLe: number;
+  recu: number;
+  raison: string | null;
 };
 
-/** Garde chaque image et chaque pause sur son mot quand le texte change. Sans mot, elle attend l'administrateur. */
+export const lireVideos = (id: number): VideoAncree[] =>
+  (
+    base()
+      .prepare(
+        `SELECT fichier, position, mot, etat, nom, taille, modifie_le AS modifieLe, raison
+         FROM videos WHERE ami_id = ? ORDER BY position, fichier`,
+      )
+      .all(id) as Omit<VideoAncree, "recu">[]
+  ).map((video) => ({ ...video, recu: video.etat === "envoi" ? tailleRecue(video.fichier) : video.taille }));
+
+const videosPlacees = (id: number): VideoPlacee[] =>
+  lireVideos(id).flatMap(({ fichier, position, etat }) =>
+    position === null || etat !== "prete" ? [] : [{ fichier, position }],
+  );
+
+export const resume = (id: number) => {
+  const { revision, etat, etatVoix, fichierVoix } = exigerAmi(id);
+  return { revision, etat, etatVoix, fichierVoix, images: lireImages(id), pauses: lirePauses(id), videos: lireVideos(id) };
+};
+
+/** Garde chaque image, pause et vidéo sur son mot quand le texte change. Sans mot, elle attend l'administrateur. */
 function suivreAncres(id: number, ancien: string, nouveau: string) {
   const suivre = suivreMots(ancien, nouveau);
-  for (const table of ["images", "pauses"]) {
+  for (const table of ["images", "pauses", "videos"]) {
     const ancres = base()
       .prepare(`SELECT rowid AS cle, position FROM ${table} WHERE ami_id = ? AND position IS NOT NULL`)
       .all(id) as { cle: number; position: number }[];
@@ -75,13 +106,13 @@ export function exigerConfirmation(etat: Etat, confirmer: unknown) {
   }
 }
 
-/** Le texte, la voix, une image ou une pause a changé : avant l'ouverture, la validation tombe. Après, l'ami garde sa copie. */
+/** Le texte, la voix, une image, une pause ou une vidéo a changé : avant l'ouverture, la validation tombe. Après, l'ami garde sa copie. */
 export function noterModification(id: number) {
   if (!estOuverte()) base().prepare("DELETE FROM copies_validees WHERE ami_id = ?").run(id);
   base().prepare("UPDATE lettres SET revision = revision + 1 WHERE ami_id = ?").run(id);
 }
 
-/** Tout geste sur une image ou une pause est une modification de la lettre : mêmes refus, même retour en brouillon. */
+/** Tout geste sur une image, une pause ou une vidéo est une modification de la lettre : mêmes refus, même retour en brouillon. */
 export function modifierAncres(id: number, { revision, confirmer }: Corps, changer: (texte: string) => void) {
   const resultat = base()
     .transaction(() => {
@@ -104,6 +135,13 @@ export function exigerMot(texte: string, position: unknown, ancre: string) {
   return mot;
 }
 
+/** Une image et une vidéo occupent le même écran : un mot porte l'une ou l'autre. */
+export function exigerMotLibre(ancres: { position: number | null }[], position: number, deja: "image" | "vidéo") {
+  if (ancres.some((ancre) => ancre.position === position)) {
+    throw new Refus(422, "mot", `Ce mot a déjà une ${deja}. Retire-la d’abord, ou choisis un autre mot.`);
+  }
+}
+
 /** Enregistre le texte de travail. `revision` est celle que l'administrateur avait sous les yeux. */
 export function enregistrerLettre(id: number, { texte, revision, confirmer }: Corps) {
   if (typeof texte !== "string") throw new Refus(400, "format", "Il manque le texte de la lettre.");
@@ -119,6 +157,18 @@ export function enregistrerLettre(id: number, { texte, revision, confirmer }: Co
       return resume(id);
     })
     .immediate();
+}
+
+function exigerVideosPretes(id: number) {
+  for (const { mot, position, etat } of lireVideos(id)) {
+    const refuser = (raison: string) => {
+      throw new Refus(422, "video", `La vidéo de « ${mot} » ${raison}`);
+    };
+    if (position === null) refuser("a perdu son mot : replace-la ou retire-la avant de valider.");
+    if (etat === "envoi") refuser("n’est pas encore arrivée : termine son envoi ou retire-la avant de valider.");
+    if (etat === "conversion") refuser("est en conversion : attends qu’elle soit prête avant de valider.");
+    if (etat === "echec") refuser("n’a pas pu être convertie : renvoie-la ou retire-la avant de valider.");
+  }
 }
 
 /** Fige la copie que l'ami pourra lire. */
@@ -150,14 +200,16 @@ export function validerLettre(id: number, { revision }: Corps) {
           `La pause après « ${orpheline.mot} » a perdu son mot : replace-la ou retire-la avant de valider.`,
         );
       }
+      exigerVideosPretes(id);
       base()
         .prepare(
-          `INSERT OR REPLACE INTO copies_validees (ami_id, texte, fichier_voix, mots, images, pauses, revision, validee_le)
-           SELECT ami_id, texte, fichier, mots, ?, ?, ?, ? FROM voix WHERE ami_id = ?`,
+          `INSERT OR REPLACE INTO copies_validees (ami_id, texte, fichier_voix, mots, images, pauses, videos, revision, validee_le)
+           SELECT ami_id, texte, fichier, mots, ?, ?, ?, ?, ? FROM voix WHERE ami_id = ?`,
         )
         .run(
           JSON.stringify(imagesPlacees(id)),
           JSON.stringify(pausesPlacees(id)),
+          JSON.stringify(videosPlacees(id)),
           ami.revision,
           maintenant().toISOString(),
           id,
@@ -170,15 +222,17 @@ export function validerLettre(id: number, { revision }: Corps) {
 }
 
 type ImagePlacee = { fichier: string; position: number };
+type VideoPlacee = { fichier: string; position: number };
 export type PausePlacee = { position: number; duree: number };
 
-/** Ce qu'il faut pour écouter une lettre : son texte, le son, l'heure de chaque mot, les images et les pauses dans l'ordre du texte. */
+/** Ce qu'il faut pour écouter une lettre : son texte, le son, l'heure de chaque mot, les images, les pauses et les vidéos dans l'ordre du texte. */
 export type LettreLue = {
   texte: string;
   fichierVoix: string;
   mots: Mot[];
   images: ImagePlacee[];
   pauses: PausePlacee[];
+  videos: VideoPlacee[];
 };
 
 const presenterLue = (ligne: unknown): LettreLue | undefined => {
@@ -189,6 +243,7 @@ const presenterLue = (ligne: unknown): LettreLue | undefined => {
       mots: JSON.parse(lue.mots),
       images: JSON.parse(lue.images),
       pauses: JSON.parse(lue.pauses),
+      videos: JSON.parse(lue.videos),
     }
   );
 };
@@ -198,10 +253,15 @@ export function apercevoirLettre(id: number): LettreLue | undefined {
   return presenterLue(
     base()
       .prepare(
-        `SELECT voix.texte, voix.fichier AS fichierVoix, voix.mots, ? AS images, ? AS pauses
+        `SELECT voix.texte, voix.fichier AS fichierVoix, voix.mots, ? AS images, ? AS pauses, ? AS videos
          FROM voix JOIN lettres USING (ami_id) WHERE ami_id = ? AND voix.texte = lettres.texte`,
       )
-      .get(JSON.stringify(imagesPlacees(id)), JSON.stringify(pausesPlacees(id)), id),
+      .get(
+        JSON.stringify(imagesPlacees(id)),
+        JSON.stringify(pausesPlacees(id)),
+        JSON.stringify(videosPlacees(id)),
+        id,
+      ),
   );
 }
 
@@ -211,14 +271,16 @@ export type LettreRecue =
   | { etat: "en-preparation" }
   | ({ etat: "ouverte" } & LettreLue);
 
-/** Tout ce que le lien personnel peut révéler, maintenant. Ni le texte, ni la voix, ni les images ne sont lus avant l'heure. */
+/** Tout ce que le lien personnel peut révéler, maintenant. Ni le texte, ni la voix, ni les images, ni les vidéos ne sont lus avant l'heure. */
 export function recevoirLettre(jeton: string): LettreRecue {
   const ami = base().prepare("SELECT id FROM amis WHERE jeton = ?").get(jeton) as { id: number } | undefined;
   if (!ami) return { etat: "inconnue" };
   if (!estOuverte()) return { etat: "attente", ouverture: config().ouverture };
   const copie = presenterLue(
     base()
-      .prepare("SELECT texte, fichier_voix AS fichierVoix, mots, images, pauses FROM copies_validees WHERE ami_id = ?")
+      .prepare(
+        "SELECT texte, fichier_voix AS fichierVoix, mots, images, pauses, videos FROM copies_validees WHERE ami_id = ?",
+      )
       .get(ami.id),
   );
   return copie ? { etat: "ouverte", ...copie } : { etat: "en-preparation" };

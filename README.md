@@ -51,6 +51,8 @@ Les lettres vivent dans le volume Docker `happy-new-year_donnees`, hors du dép�
 
 Les photos ancrées sur les mots (JPEG, PNG, WebP ou HEIC, 40 Mo au plus) sont réduites et gardées dans ce même volume, sans leurs métadonnées ni leur lieu de prise de vue.
 
+Les vidéos (MOV, MP4, M4V, WebM…, 5 Go au plus) arrivent par morceaux : après une coupure, l’envoi reprend où il en était. Le serveur les convertit une par une avec `ffmpeg` en MP4 lisible partout, 1080p au plus, sans lieu de tournage, puis supprime l’original.
+
 Pour générer la voix, renseigner `ELEVENLABS_CLE` et `ELEVENLABS_VOIX` dans `.env`. Avant de changer de modèle (`ELEVENLABS_MODELE`), vérifier qu’il lit bien une lettre ; l’essai consomme des crédits et dépose les sons à écouter dans le dossier indiqué :
 
 ```sh
@@ -61,7 +63,7 @@ Les messages WhatsApp partent d’un second processus, `expediteur`. Dans l’ad
 
 Le tableau suit chaque message (envoyé, distribué, lu) et note la première ouverture de la lettre ; le nombre et la durée des écoutes ne sont pas enregistrés. Un ami qui a désactivé ses confirmations de lecture reste à « Distribué ». Si WhatsApp se déconnecte ou si un envoi finit mal, **la file se suspend** et toute l’administration l’affiche : régler le problème, ou toucher « Envoyer moi-même » sur la fiche de l’ami, puis « Reprendre la file ».
 
-Pour développer sans Docker, avec Node 24 :
+Pour développer sans Docker, avec Node 24 et `ffmpeg` (`brew install ffmpeg`, ou `ffmpeg-full` pour convertir aussi les vidéos HDR) :
 
 ```sh
 cp .env.example application/.env

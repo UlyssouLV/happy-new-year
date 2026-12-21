@@ -19,7 +19,12 @@ export const envoyer = <T>(methode: string, chemin: string, corps: unknown = {})
   });
 
 /** Dépose un fichier tel quel ; le serveur reconnaît lui-même son format. */
-export const deposer = <T>(chemin: string, fichier: File) =>
-  demander<T>(chemin, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: fichier });
+export const deposer = <T>(chemin: string, contenu: File | ArrayBuffer, signal?: AbortSignal) =>
+  demander<T>(chemin, {
+    method: "POST",
+    headers: { "content-type": "application/octet-stream" },
+    body: contenu,
+    signal,
+  });
 
 export const lire = <T>(chemin: string) => demander<T>(chemin, {});

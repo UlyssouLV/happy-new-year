@@ -1,17 +1,23 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Ami } from "@/lib/amis";
-import type { ImageAncree, PauseAncree } from "@/lib/lettres";
+import type { ImageAncree, PauseAncree, VideoAncree } from "@/lib/lettres";
 import { type Ancre, AncresLettre } from "./ancres-lettre";
 import { EtatLettre, EtatVoix } from "./etat";
-import { deposer, envoyer, type Reponse } from "./requete";
+import { deposer, envoyer, lire, type Reponse } from "./requete";
+import { SuiviVideos } from "./suivi-videos";
+import { useEnvoisVideo } from "./use-envois-video";
 
 type Resume = Pick<Ami, "revision" | "etat" | "etatVoix" | "fichierVoix"> & {
   images: ImageAncree[];
   pauses: PauseAncree[];
+  videos: VideoAncree[];
 };
+
+/** Pendant qu'une vidéo arrive ou se convertit, on demande où elle en est. */
+const RELECTURE = 2000;
 
 /** Un geste : ce qu'il demande une fois le texte enregistré, et ce qu'il annonce une fois fait. */
 type Geste = {
@@ -24,7 +30,7 @@ export function EditeurLettre({ ami }: { ami: Pick<Ami, "id" | "texte"> & Resume
   const router = useRouter();
   const [texte, setTexte] = useState(ami.texte);
   const [enregistre, setEnregistre] = useState(ami.texte);
-  const [{ revision, etat, etatVoix, fichierVoix, images, pauses }, setResume] = useState<Resume>(ami);
+  const [{ revision, etat, etatVoix, fichierVoix, images, pauses, videos }, setResume] = useState<Resume>(ami);
   const [enCours, setEnCours] = useState<Geste["nom"]>();
   const [erreur, setErreur] = useState("");
   const [info, setInfo] = useState("");
@@ -34,12 +40,35 @@ export function EditeurLettre({ ami }: { ami: Pick<Ami, "id" | "texte"> & Resume
   const occupe = enCours !== undefined;
   const modifie = texte !== enregistre;
 
+  /** Seul l'avancement change ainsi : la place d'une vidéo ne vient que des gestes. */
+  const noterAvancement = useCallback((recentes: VideoAncree[]) => {
+    setResume((avant) => ({
+      ...avant,
+      videos: avant.videos.map((video) => {
+        const recente = recentes.find(({ fichier }) => fichier === video.fichier);
+        return recente ? { ...video, etat: recente.etat, recu: recente.recu, raison: recente.raison } : video;
+      }),
+    }));
+  }, []);
+  const { envois, envoyerVideo } = useEnvoisVideo(chemin, noterAvancement);
+  const aRetenir = modifie || Object.keys(envois).length > 0;
+
+  const enChemin = videos.some(({ etat }) => etat === "envoi" || etat === "conversion");
   useEffect(() => {
-    if (!modifie) return;
+    if (!enChemin) return;
+    const relecture = setInterval(async () => {
+      const etat = await lire<{ videos: VideoAncree[] }>(`${chemin}/videos`);
+      if (etat.ok) noterAvancement(etat.donnees.videos);
+    }, RELECTURE);
+    return () => clearInterval(relecture);
+  }, [enChemin, chemin, noterAvancement]);
+
+  useEffect(() => {
+    if (!aRetenir) return;
     const retenir = (evenement: BeforeUnloadEvent) => evenement.preventDefault();
     window.addEventListener("beforeunload", retenir);
     return () => window.removeEventListener("beforeunload", retenir);
-  }, [modifie]);
+  }, [aRetenir]);
 
   // Le geste a pu partir du bas de la page : un refus ne doit pas rester hors de l'écran.
   useEffect(() => {
@@ -63,13 +92,30 @@ export function EditeurLettre({ ami }: { ami: Pick<Ami, "id" | "texte"> & Resume
       deposer(`${chemin}/images?position=${position}&revision=${revision}&confirmer=${confirmer}`, photo),
     fait: "Image ancrée.",
   });
+  const ancrerVideo = (position: number, source: File): Geste => ({
+    nom: "ancre",
+    suite: async (revision, confirmer) => {
+      const reponse = await envoyer<Resume>("POST", `${chemin}/videos`, {
+        position,
+        nom: source.name,
+        taille: source.size,
+        modifieLe: source.lastModified,
+        revision,
+        confirmer,
+      });
+      const video = reponse.ok && reponse.donnees.videos.find((video) => video.position === position);
+      if (video) envoyerVideo(video, source); // sans attendre : la lettre reste modifiable pendant l'envoi
+      return reponse;
+    },
+    fait: "Vidéo ancrée : son envoi commence.",
+  });
   const poserPause = (position: number, duree: number): Geste => ({
     nom: "ancre",
     suite: (revision, confirmer) => envoyer("POST", `${chemin}/pauses`, { position, duree, revision, confirmer }),
     fait: "Pause placée.",
   });
   const adresseDe = ({ genre, cle }: Ancre) => `${chemin}/${genre}s/${cle}`;
-  const nomDe = ({ genre }: Ancre) => (genre === "image" ? "Image" : "Pause");
+  const nomDe = ({ genre }: Ancre) => ({ image: "Image", pause: "Pause", video: "Vidéo" })[genre];
   const deplacer = (ancre: Ancre, position: number): Geste => ({
     nom: "ancre",
     suite: (revision, confirmer) => envoyer("PATCH", adresseDe(ancre), { position, revision, confirmer }),
@@ -185,18 +231,27 @@ export function EditeurLettre({ ami }: { ami: Pick<Ami, "id" | "texte"> & Resume
           </a>
         </p>
       )}
-      <h3>Les images et les pauses</h3>
+      <h3>Les images, les vidéos et les pauses</h3>
+      <SuiviVideos
+        videos={videos}
+        envois={envois}
+        occupe={occupe || modifie}
+        reprendre={envoyerVideo}
+        renvoyer={(position, source) => agir(ancrerVideo(position, source))}
+      />
       {modifie ? (
-        <p>Enregistre la lettre pour placer ses images et ses pauses.</p>
+        <p>Enregistre la lettre pour placer ses images, ses vidéos et ses pauses.</p>
       ) : (
         <AncresLettre
           key={enregistre} // un autre texte : le mot choisi n'est plus à la même place
           texte={enregistre}
           images={images}
           pauses={pauses}
-          adresse={`${chemin}/images`}
+          videos={videos}
+          adresse={chemin}
           occupe={occupe}
           ancrerImage={(position, photo) => agir(ancrerImage(position, photo))}
+          ancrerVideo={(position, source) => agir(ancrerVideo(position, source))}
           poserPause={(position, duree) => agir(poserPause(position, duree))}
           deplacer={(ancre, position) => agir(deplacer(ancre, position))}
           retirer={(ancre) => agir(retirer(ancre))}
