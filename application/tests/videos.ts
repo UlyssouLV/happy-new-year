@@ -109,6 +109,8 @@ export const videoHdr = (transfert: string, bandes: [Couleur, number][]) =>
       "ffmpeg",
       [
         ...["-v", "error", "-f", "rawvideo", "-pix_fmt", "yuv420p10le", "-s", `${BANDE * bandes.length}x${BANDE}`, "-i", "-"],
+        // Étiquetée avant l'encodage : sinon ffmpeg 8 la croit en couleurs ordinaires et la convertit.
+        ...["-vf", `setparams=color_primaries=bt2020:color_trc=${transfert}:colorspace=bt2020nc:range=tv`],
         ...["-color_primaries", "bt2020", "-color_trc", transfert, "-colorspace", "bt2020nc", "-color_range", "tv"],
         ...["-c:v", "libx265", "-preset", "ultrafast", "-crf", "8", "-x265-params", hdr, "-tag:v", "hvc1", fichier],
       ],
