@@ -1,7 +1,17 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+
+/** Là où ffmpeg s'installe, sur un Mac puis sur Linux. */
+const DOSSIERS = ["/opt/homebrew/opt/ffmpeg-full/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"];
+const trouver = (outil: string) => {
+  const chemin = DOSSIERS.map((dossier) => path.join(dossier, outil)).find((fichier) => existsSync(fichier));
+  if (!chemin) throw new Error(`${outil} est introuvable dans ${DOSSIERS.join(", ")}.`);
+  return chemin;
+};
+const FFMPEG = trouver("ffmpeg");
+const FFPROBE = trouver("ffprobe");
 
 /** Ce que les métadonnées des vidéos inventées contiennent, et que personne ne doit recevoir. */
 export const LIEU = "+43.4028+003.6928/";
@@ -22,7 +32,7 @@ export const video = (
 ) =>
   temporaire<Buffer>((dossier) => {
     const fichier = path.join(dossier, `video.${extension}`);
-    execFileSync("ffmpeg", [
+    execFileSync(FFMPEG, [
       ...["-v", "error", "-f", "lavfi", "-i", `testsrc2=size=${largeur}x${hauteur}:rate=${images}:duration=${duree}`],
       ...["-f", "lavfi", "-i", `sine=duration=${duree}`, ...codec, ...son],
       ...["-metadata", `location=${LIEU}`, "-metadata", `comment=${LIEU}`, fichier],
@@ -38,7 +48,7 @@ export const examiner = (contenu: Buffer) =>
   temporaire((dossier) => {
     const fichier = path.join(dossier, "recue");
     writeFileSync(fichier, contenu);
-    const sortie = execFileSync("ffprobe", ["-v", "error", "-show_format", "-show_streams", "-of", "json", fichier]);
+    const sortie = execFileSync(FFPROBE, ["-v", "error", "-show_format", "-show_streams", "-of", "json", fichier]);
     const { streams, format } = JSON.parse(`${sortie}`);
     const [image, son] = ["video", "audio"].map((genre) => streams.find((flux: any) => flux.codec_type === genre));
     return { image, son, duree: Number(format.duration) };
@@ -48,10 +58,9 @@ export const examiner = (contenu: Buffer) =>
 export function barriere() {
   const dossier = mkdtempSync(path.join(tmpdir(), "barriere-"));
   const baissee = path.join(dossier, "baissee");
-  const vrai = `${execFileSync("which", ["ffmpeg"])}`.trim();
   writeFileSync(
     path.join(dossier, "ffmpeg"),
-    `#!/bin/sh\nwhile [ -e "${baissee}" ]; do sleep 0.05; done\nexec "${vrai}" "$@"\n`,
+    `#!/bin/sh\nwhile [ -e "${baissee}" ]; do sleep 0.05; done\nexec "${FFMPEG}" "$@"\n`,
   );
   chmodSync(path.join(dossier, "ffmpeg"), 0o755);
   return {
@@ -106,7 +115,7 @@ export const videoHdr = (transfert: string, bandes: [Couleur, number][]) =>
     const fichier = path.join(dossier, "hdr.mov");
     const hdr = `colorprim=bt2020:transfer=${transfert}:colormatrix=bt2020nc:range=limited:log-level=error`;
     execFileSync(
-      "ffmpeg",
+      FFMPEG,
       [
         ...["-v", "error", "-f", "rawvideo", "-pix_fmt", "yuv420p10le", "-s", `${BANDE * bandes.length}x${BANDE}`, "-i", "-"],
         // Étiquetée avant l'encodage : sinon ffmpeg 8 la croit en couleurs ordinaires et la convertit.
@@ -125,7 +134,7 @@ export const lireBandes = (contenu: Buffer, nombre: number) =>
     const fichier = path.join(dossier, "convertie");
     writeFileSync(fichier, contenu);
     const lecture = ["-v", "error", "-i", fichier, "-frames:v", "1", "-pix_fmt", "yuv420p", "-f", "rawvideo", "-"];
-    const image = execFileSync("ffmpeg", lecture);
+    const image = execFileSync(FFMPEG, lecture);
     const luminances = nombre * BANDE * BANDE;
     return Array.from({ length: nombre }, (_, i) => {
       const milieu = (pas: number) => ((BANDE / 2) * nombre * BANDE) / pas ** 2 + (i * BANDE + BANDE / 2) / pas;

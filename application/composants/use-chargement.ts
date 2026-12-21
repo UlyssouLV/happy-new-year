@@ -59,7 +59,7 @@ export function useChargement(lettre: LettreLue, adresse: string, chronologie: C
       const parts = new Array<number>(1 + lettre.images.length).fill(0);
       const avancer = (rang: number, part: number) => {
         parts[rang] = part;
-        const socle = parts.reduce((somme, une) => somme + une) / parts.length;
+        const socle = parts.reduce((somme, une) => somme + une, 0) / parts.length;
         remplir(socle * (lettre.videos.length ? PART_SOCLE : 1));
       };
       const images = lettre.images.map(async ({ fichier }, rang) => {

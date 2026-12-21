@@ -101,11 +101,11 @@ export class Serveur {
   private archive(tag: string) {
     const travail = mkdtempSync(path.join(this.dossier, "archive-"));
     this.deposer(path.join(travail, "UlyssouLV-happy-new-year-dc49428"), tag);
-    return execFileSync("tar", ["-czf", "-", "-C", travail, "UlyssouLV-happy-new-year-dc49428"]);
+    return execFileSync("/usr/bin/tar", ["-czf", "-", "-C", travail, "UlyssouLV-happy-new-year-dc49428"]);
   }
 
   private executer(environnement: NodeJS.ProcessEnv, script: string, ...arguments_: string[]) {
-    const processus = spawn("bash", [path.join(this.dossier, script), ...arguments_], {
+    const processus = spawn("/bin/bash", [path.join(this.dossier, script), ...arguments_], {
       stdio: ["ignore", "pipe", "pipe"],
       env: {
         ...environnement,
@@ -139,7 +139,7 @@ export class Serveur {
     writeFileSync(path.join(depot, ".gitignore"), ".env.livraison\n");
     writeFileSync(path.join(depot, ".env.livraison"), "SERVEUR=serveur\nCONTENEUR=conteneur\n");
     const git = (...arguments_: string[]) =>
-      execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.org", ...arguments_], { cwd: depot, stdio: "pipe" });
+      execFileSync("/usr/bin/git", ["-c", "user.name=Test", "-c", "user.email=test@example.org", ...arguments_], { cwd: depot, stdio: "pipe" });
     git("init");
     git("add", ".");
     git("-c", "commit.gpgsign=false", "commit", "-m", tag);

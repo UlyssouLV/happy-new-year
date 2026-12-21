@@ -109,7 +109,7 @@ export function EditeurLettre({ ami }: { ami: Pick<Ami, "id" | "texte"> & Resume
         confirmer,
       });
       const video = reponse.ok && reponse.donnees.videos.find((video) => video.position === position);
-      if (video) envoyerVideo(video, source); // sans attendre : la lettre reste modifiable pendant l'envoi
+      if (video) void envoyerVideo(video, source); // sans attendre : la lettre reste modifiable pendant l'envoi
       return reponse;
     },
     fait: "Vidéo ancrée : son envoi commence.",
