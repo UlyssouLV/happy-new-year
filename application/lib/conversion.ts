@@ -19,10 +19,14 @@ const REDUIRE =
   "scale=w='min(iw,if(gte(iw,ih),1920,1080))':h='min(ih,if(gte(iw,ih),1080,1920))'" +
   ":force_original_aspect_ratio=decrease:force_divisible_by=2";
 
-/** Les iPhone filment en HDR : sans cette conversion, les couleurs seraient délavées. */
+/**
+ * Les iPhone filment en HDR : sans cette conversion, les couleurs seraient délavées. Le blanc de référence (203 nits)
+ * devient le blanc ; au-delà, `clip` borne la lumière sans changer la teinte. Sans `agamma=false`, plus rapide mais
+ * approché, les couleurs vives du HLG virent.
+ */
 const HDR = ["arib-std-b67", "smpte2084"];
 const VERS_SDR =
-  "zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv";
+  "zscale=t=linear:npl=203:agamma=false,format=gbrpf32le,zscale=p=bt709,tonemap=clip:desat=0,zscale=t=bt709:m=bt709:r=tv";
 
 const partage = globalThis as typeof globalThis & { conversionsEnCours?: boolean };
 

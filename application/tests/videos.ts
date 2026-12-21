@@ -61,3 +61,76 @@ export function barriere() {
     nettoyer: () => rmSync(dossier, { recursive: true, force: true }),
   };
 }
+
+type Couleur = [number, number, number];
+const BANDE = 64;
+
+/** Les courbes HDR, d'après la recommandation BT.2100 : des nits affichés au signal, entre 0 et 1. */
+const SIGNAUX: Record<string, (nits: Couleur) => number[]> = {
+  "arib-std-b67": (nits) => {
+    const luminance = (0.2627 * nits[0] + 0.678 * nits[1] + 0.0593 * nits[2]) / 1000;
+    return nits.map((n) => {
+      const scene = luminance && (n / 1000) * luminance ** (1 / 1.2 - 1);
+      return scene <= 1 / 12 ? Math.sqrt(3 * scene) : 0.17883277 * Math.log(12 * scene - 0.28466892) + 0.55991073;
+    });
+  },
+  smpte2084: (nits) =>
+    nits.map((n) => {
+      const p = (n / 10_000) ** 0.1593017578125;
+      return ((0.8359375 + 18.8515625 * p) / (1 + 18.6875 * p)) ** 78.84375;
+    }),
+};
+
+/**
+ * Une vidéo HDR faite de bandes unies, dont le signal est calculé ici, sans les filtres de l'application.
+ * Chaque bande : sa couleur sur un écran ordinaire dont le blanc est à 203 nits, puis combien de fois elle est plus lumineuse.
+ */
+export const videoHdr = (transfert: string, bandes: [Couleur, number][]) =>
+  temporaire<Buffer>((dossier) => {
+    const pixels = bandes.map(([couleur, eclat]) => {
+      const [r, v, b] = couleur.map((c) => 203 * eclat * (c / 255) ** 2.4);
+      const [rouge, vert, bleu] = SIGNAUX[transfert]([
+        0.6274 * r + 0.3293 * v + 0.0433 * b,
+        0.0691 * r + 0.9195 * v + 0.0114 * b,
+        0.0164 * r + 0.088 * v + 0.8956 * b,
+      ]);
+      const y = 0.2627 * rouge + 0.678 * vert + 0.0593 * bleu;
+      return [64 + 876 * y, 512 + (896 * (bleu - y)) / 1.8814, 512 + (896 * (rouge - y)) / 1.4746].map(Math.round);
+    });
+    /** Un plan de l'image : la luminance, ou une chrominance, deux fois plus petite. */
+    const plan = (composante: number, pas: number) => {
+      const ligne = pixels.flatMap((pixel) => Array<number>(BANDE / pas).fill(pixel[composante]));
+      return Buffer.from(Uint16Array.from(Array(BANDE / pas).fill(ligne).flat()).buffer);
+    };
+    const image = Buffer.concat([plan(0, 1), plan(1, 2), plan(2, 2)]);
+    const fichier = path.join(dossier, "hdr.mov");
+    const hdr = `colorprim=bt2020:transfer=${transfert}:colormatrix=bt2020nc:range=limited:log-level=error`;
+    execFileSync(
+      "ffmpeg",
+      [
+        ...["-v", "error", "-f", "rawvideo", "-pix_fmt", "yuv420p10le", "-s", `${BANDE * bandes.length}x${BANDE}`, "-i", "-"],
+        ...["-color_primaries", "bt2020", "-color_trc", transfert, "-colorspace", "bt2020nc", "-color_range", "tv"],
+        ...["-c:v", "libx265", "-preset", "ultrafast", "-crf", "8", "-x265-params", hdr, "-tag:v", "hvc1", fichier],
+      ],
+      { input: Buffer.concat(Array(5).fill(image)) },
+    );
+    return readFileSync(fichier);
+  });
+
+/** La couleur au milieu de chaque bande d'une vidéo ordinaire, telle qu'un écran la montre. */
+export const lireBandes = (contenu: Buffer, nombre: number) =>
+  temporaire((dossier) => {
+    const fichier = path.join(dossier, "convertie");
+    writeFileSync(fichier, contenu);
+    const lecture = ["-v", "error", "-i", fichier, "-frames:v", "1", "-pix_fmt", "yuv420p", "-f", "rawvideo", "-"];
+    const image = execFileSync("ffmpeg", lecture);
+    const luminances = nombre * BANDE * BANDE;
+    return Array.from({ length: nombre }, (_, i) => {
+      const milieu = (pas: number) => ((BANDE / 2) * nombre * BANDE) / pas ** 2 + (i * BANDE + BANDE / 2) / pas;
+      const y = (image[milieu(1)] - 16) / 219;
+      const u = (image[luminances + milieu(2)] - 128) / 224;
+      const v = (image[luminances * 1.25 + milieu(2)] - 128) / 224;
+      const canaux = [y + 1.5748 * v, y - 0.1873 * u - 0.4681 * v, y + 1.8556 * u];
+      return canaux.map((canal) => Math.round(255 * Math.min(1, Math.max(0, canal))));
+    });
+  });

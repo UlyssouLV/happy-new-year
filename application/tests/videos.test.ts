@@ -6,7 +6,7 @@ import { type Browser, chromium } from "playwright-core";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { APRES_OUVERTURE, Application, AVANT_OUVERTURE, MOT_DE_PASSE, OUVERTURE, type Visiteur } from "./application";
 import { photo } from "./photos";
-import { barriere, examiner, LIEU, lourde, video } from "./videos";
+import { barriere, examiner, lireBandes, LIEU, lourde, video, videoHdr } from "./videos";
 
 const TEXTE = "Chère Camille,\n\nNous avons ri à Sète, puis à Lyon.";
 const SETE = TEXTE.indexOf("Sète");
@@ -220,14 +220,30 @@ test("la vidéo devient un MP4 H.264/AAC de 1080p au plus, sans lieu de tournage
 });
 
 const avecZscale = `${execFileSync("ffmpeg", ["-hide_banner", "-filters"], { stdio: ["ignore", "pipe", "ignore"] })}`.includes(" zscale ");
-test.skipIf(!avecZscale)("une vidéo HDR d'iPhone revient aux couleurs ordinaires", async () => {
-  const hlg = "colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc:log-level=error";
-  const couleurs = ["-color_primaries", "bt2020", "-color_trc", "arib-std-b67", "-colorspace", "bt2020nc"];
-  const codec = ["-c:v", "libx265", "-x265-params", hlg, "-pix_fmt", "yuv420p10le", "-tag:v", "hvc1", ...couleurs];
-  const fichier = await preparer(SETE, video("mov", { codec }));
-  const { image } = examiner(await contenuDe(await voir(fichier)));
-  expect(image).toMatchObject({ codec_name: "h264", pix_fmt: "yuv420p", color_transfer: "bt709" });
-});
+test.skipIf(!avecZscale)("une vidéo HDR garde sa luminosité et ses couleurs", async () => {
+  // Au-delà du blanc, la couleur attendue est la plus claire de même teinte.
+  const bandes: [string, [number, number, number], number, [number, number, number]?][] = [
+    ["gris moyen", [128, 128, 128], 1],
+    ["blanc de référence", [255, 255, 255], 1],
+    ["rouge", [200, 50, 50], 1],
+    ["bleu", [50, 100, 200], 1],
+    ["peau", [200, 150, 120], 1],
+    ["reflet blanc", [255, 255, 255], 4],
+    ["peau en plein soleil", [200, 150, 120], 4, [255, 191, 153]],
+  ];
+  const ecarts: string[] = [];
+  for (const transfert of ["arib-std-b67", "smpte2084"]) {
+    const source = videoHdr(transfert, bandes.map(([, couleur, eclat]) => [couleur, eclat]));
+    const servie = await contenuDe(await voir(await preparer(SETE, source)));
+    expect(examiner(servie).image).toMatchObject({ codec_name: "h264", pix_fmt: "yuv420p", color_transfer: "bt709" });
+    const lues = lireBandes(servie, bandes.length);
+    for (const [i, [nom, couleur, , attendue = couleur]] of bandes.entries()) {
+      if (lues[i].every((canal, c) => Math.abs(canal - attendue[c]) <= 8)) continue;
+      ecarts.push(`${transfert}, ${nom} : ${lues[i]} au lieu de ${attendue}`);
+    }
+  }
+  expect(ecarts).toEqual([]);
+}, 60_000);
 
 test("un fichier qui n'est pas une vidéo échoue avec la raison, et peut être renvoyé", async () => {
   await geste("POST", "voix");
