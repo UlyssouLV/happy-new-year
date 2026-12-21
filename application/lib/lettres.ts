@@ -68,9 +68,12 @@ export const lireVideos = (id: number): VideoAncree[] =>
   ).map((video) => ({ ...video, recu: video.etat === "envoi" ? tailleRecue(video.fichier) : video.taille }));
 
 const videosPlacees = (id: number): VideoPlacee[] =>
-  lireVideos(id).flatMap(({ fichier, position, etat }) =>
-    position === null || etat !== "prete" ? [] : [{ fichier, position }],
-  );
+  base()
+    .prepare(
+      `SELECT fichier, position, taille_convertie AS taille, duree FROM videos
+       WHERE ami_id = ? AND position IS NOT NULL AND etat = 'prete' ORDER BY position, fichier`,
+    )
+    .all(id) as VideoPlacee[];
 
 export const resume = (id: number) => {
   const { revision, etat, etatVoix, fichierVoix } = exigerAmi(id);
@@ -222,7 +225,8 @@ export function validerLettre(id: number, { revision }: Corps) {
 }
 
 type ImagePlacee = { fichier: string; position: number };
-export type VideoPlacee = { fichier: string; position: number };
+/** `taille`, en octets, et `duree`, en secondes, disent à la page si la vidéo arrivera à temps. */
+export type VideoPlacee = { fichier: string; position: number; taille: number; duree: number };
 export type PausePlacee = { position: number; duree: number };
 
 /** Ce qu'il faut pour écouter une lettre : son texte, le son, l'heure de chaque mot, les images, les pauses et les vidéos dans l'ordre du texte. */

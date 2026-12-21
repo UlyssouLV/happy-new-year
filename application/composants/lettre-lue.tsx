@@ -4,15 +4,13 @@ import { useRouter } from "next/navigation";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { etablirChronologie } from "@/lib/chronologie";
 import type { LettreLue as Lettre } from "@/lib/lettres";
+import { Enveloppe } from "./enveloppe";
 import { PageAmi, Photo, type Souvenir, TITRE } from "./page-ami";
+import { useChargement } from "./use-chargement";
 import { useChronologie } from "./use-chronologie";
 
-type Moment = "accueil" | "preparation" | "lecture" | "fin";
-/** Le son arrive en entier avant de jouer : une connexion lente fait attendre, elle ne hache pas la voix. */
-type Son = { etat: "en-route" } | { etat: "pret"; adresse: string } | { etat: "echec" };
+type Moment = "accueil" | "lecture" | "fin";
 
-/** Passé ce délai, la voix n'attend plus les images : elles apparaîtront si elles arrivent. */
-const PATIENCE_IMAGES = 30_000;
 /** Le plus grand côté d'une dernière image gardée, en pixels : assez pour l'écran, peu pour la mémoire du téléphone. */
 const COTE_TOILE = 1280;
 
@@ -30,41 +28,18 @@ export function LettreLue({ lettre, adresse, ouverture }: Props) {
   const audio = useRef<HTMLAudioElement>(null);
   const lecteur = useRef<HTMLVideoElement>(null);
   const [moment, setMoment] = useState<Moment>("accueil");
-  const [essai, setEssai] = useState(0);
-  const [son, setSon] = useState<Son>({ etat: "en-route" });
-  const source = `${adresse}/voix?fichier=${lettre.fichierVoix}`;
-  const { pretes, locales } = useImagesChargees(lettre.images.map(({ fichier }) => `${adresse}/images/${fichier}`));
+  const chronologie = useMemo(() => etablirChronologie(lettre.mots, lettre.pauses, lettre.videos), [lettre]);
+  const { voix, echec, arrives, ouvrable, rempli, recharger, refuserVoix } = useChargement(lettre, adresse, chronologie);
+  const pret = ouvrable && voix !== undefined;
+  // Absent, un souvenir se redemande au serveur à l'affichage.
+  const souvenir = (genre: "image" | "video", dossier: string) => (ancre: { fichier: string; position: number }) => ({
+    ...{ genre, fichier: ancre.fichier, position: ancre.position },
+    source: arrives[ancre.fichier] ?? `${adresse}/${dossier}/${ancre.fichier}`,
+  });
   const souvenirs: Souvenir[] = [
-    ...lettre.images.map((image) => {
-      const distante = `${adresse}/images/${image.fichier}`;
-      // absente, elle se redemande à l'affichage
-      return { ...image, genre: "image" as const, source: locales[distante] ?? distante };
-    }),
-    ...lettre.videos.map((video) => ({
-      ...video,
-      genre: "video" as const,
-      source: `${adresse}/videos/${video.fichier}`,
-    })),
+    ...lettre.images.map(souvenir("image", "images")),
+    ...lettre.videos.map(souvenir("video", "videos")),
   ].sort((a, b) => a.position - b.position);
-  const pret = son.etat === "pret" && pretes;
-
-  useEffect(() => {
-    const abandon = new AbortController();
-    let local: string | undefined;
-    setSon({ etat: "en-route" });
-    (async () => {
-      const adresse = await telecharger(source, abandon.signal);
-      if (abandon.signal.aborted) return URL.revokeObjectURL(adresse);
-      local = adresse;
-      setSon({ etat: "pret", adresse });
-    })().catch(() => {
-      if (!abandon.signal.aborted) setSon({ etat: "echec" });
-    });
-    return () => {
-      abandon.abort();
-      if (local) URL.revokeObjectURL(local);
-    };
-  }, [source, essai]);
 
   // La dernière image de chaque vidéo jouée passe sur sa toile : le lecteur est alors libre de charger la suivante.
   const toiles = useRef(new Map<string, HTMLCanvasElement>());
@@ -83,28 +58,18 @@ export function LettreLue({ lettre, adresse, ouverture }: Props) {
     else toiles.current.delete(fichier);
   }, []);
 
-  const chronologie = useMemo(() => etablirChronologie(lettre.mots, lettre.pauses, lettre.videos), [lettre]);
   // Le texte et le souvenir montré ne dépendent que de la position dans la chronologie.
-  const { dits, passes, projetee, enPause, jouer, arreter, recommencer, ecouteurs, ecouteursVideo } = useChronologie({
+  const { dits, passes, projetee, enAttente, enPause, jouer, arreter, recommencer, ecouteurs, ecouteursVideo } = useChronologie({
     audio,
     lecteur,
     chronologie,
-    adresseVideos: `${adresse}/videos`,
+    arrives,
     enLecture: moment === "lecture",
-    annoncer: useCallback((evenement) => {
-      if (evenement === "depart") setMoment("lecture");
-      else if (evenement === "fin") setMoment("fin");
-      // Après une longue attente, le navigateur peut exiger un nouveau toucher : le bouton revient.
-      else setMoment((actuel) => (actuel === "preparation" ? "accueil" : actuel));
-    }, []),
+    annoncer: useCallback((evenement) => setMoment(evenement === "depart" ? "lecture" : "fin"), []),
     figer,
   });
 
   useEcranAllume(moment === "lecture" && !enPause);
-
-  useEffect(() => {
-    if (moment === "preparation" && pret) jouer();
-  }, [moment, pret, jouer]);
 
   // Une seule fois par page : les écoutes suivantes ne laissent aucune trace. Un échec se rattrape au prochain toucher.
   const ouvertureNotee = useRef(false);
@@ -118,15 +83,14 @@ export function LettreLue({ lettre, adresse, ouverture }: Props) {
 
   function commencer() {
     noterOuverture();
-    setMoment("preparation");
     setFigees([]);
     recommencer();
-    if (pret) {
-      jouer(); // dans le toucher même : Safari l'exige
-    } else if (son.etat === "echec") {
-      setEssai(essai + 1);
-      router.refresh(); // la lettre a pu être corrigée depuis : sa voix a alors une autre adresse
-    }
+    jouer(); // dans le toucher même : Safari l'exige
+  }
+
+  function reessayer() {
+    recharger();
+    router.refresh(); // la lettre a pu être corrigée depuis : sa voix a alors une autre adresse
   }
 
   // Le souvenir montré : le dernier dont le mot est dit. Une vidéo attend de se jouer, puis laisse sa dernière image.
@@ -140,8 +104,8 @@ export function LettreLue({ lettre, adresse, ouverture }: Props) {
 
   return (
     <PageAmi
-      moment={moment === "lecture" || moment === "fin" ? moment : undefined}
-      vue={moment === "lecture" ? { souvenirs, montre, projetee: projetee !== undefined, toile } : undefined}
+      moment={moment}
+      vue={moment === "lecture" ? { souvenirs, montre, projetee: projetee !== undefined, enAttente, toile } : undefined}
       lecteur={
         lettre.videos.length > 0 && (
           <video
@@ -158,46 +122,43 @@ export function LettreLue({ lettre, adresse, ouverture }: Props) {
     >
       <audio
         ref={audio}
-        src={son.etat === "pret" ? son.adresse : undefined}
+        src={voix}
         preload="auto"
         {...ecouteurs}
         onError={() => {
-          setSon({ etat: "echec" });
-          setMoment((actuel) => (actuel === "lecture" ? "preparation" : actuel));
+          refuserVoix();
+          setMoment((actuel) => (actuel === "lecture" ? "accueil" : actuel));
         }}
       />
 
       {moment === "accueil" && (
-        <>
+        <div className="accueil">
           <h1>{TITRE}</h1>
-          <p>Mets le son, puis ouvre-la.</p>
-          <div className="gestes">
-            <button type="button" onClick={commencer}>
-              Ouvrir ma lettre
-            </button>
-          </div>
-        </>
-      )}
-
-      {moment === "preparation" && (
-        <>
-          <h1>{TITRE}</h1>
-          {son.etat === "echec" ? (
-            <p role="alert">La voix n’arrive pas. Vérifie ta connexion, puis réessaie.</p>
+          {echec ? (
+            <>
+              <p role="alert">La voix n’arrive pas. Vérifie ta connexion, puis réessaie.</p>
+              <div className="gestes">
+                <button type="button" onClick={reessayer}>
+                  Réessayer
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    noterOuverture(); // lire la lettre, c'est l'ouvrir
+                    setMoment("fin");
+                  }}
+                >
+                  Lire le texte
+                </button>
+              </div>
+            </>
           ) : (
-            <p role="status">Ta lettre se prépare…</p>
+            <>
+              <Enveloppe rempli={rempli} ouvrir={pret ? commencer : undefined} />
+              <p role="status">{pret ? "Mets le son, puis ouvre-la." : "Ta lettre arrive…"}</p>
+            </>
           )}
-          <div className="gestes">
-            {son.etat === "echec" && (
-              <button type="button" onClick={commencer}>
-                Réessayer
-              </button>
-            )}
-            <button type="button" onClick={() => setMoment("fin")}>
-              Lire le texte
-            </button>
-          </div>
-        </>
+        </div>
       )}
 
       {moment === "lecture" && (
@@ -220,7 +181,14 @@ export function LettreLue({ lettre, adresse, ouverture }: Props) {
         <>
           <TexteComplet texte={lettre.texte} souvenirs={souvenirs} />
           <div className="gestes">
-            <button type="button" onClick={commencer}>
+            <button
+              type="button"
+              onClick={() => {
+                if (pret) return commencer();
+                setMoment("accueil");
+                if (echec) reessayer();
+              }}
+            >
               {dits > 0 ? "Revoir depuis le début" : "Écouter la lettre"}
             </button>
           </div>
@@ -282,7 +250,8 @@ function TexteComplet({ texte, souvenirs }: { texte: string; souvenirs: Souvenir
 }
 
 /** Une vidéo à relire quand on veut. En lancer une arrête les autres. */
-function Video({ source }: { source: string }) {
+function Video({ source: actuelle }: { source: string }) {
+  const [source] = useState(actuelle); // une vidéo qui finit d'arriver ne coupe pas celle qu'on regarde
   return (
     <video
       src={`${source}#t=0.001`} // sans cet instant, l'iPhone laisse un cadre vide au lieu de la première image
@@ -297,45 +266,6 @@ function Video({ source }: { source: string }) {
       }}
     />
   );
-}
-
-/** Télécharge un fichier en entier et rend son adresse locale : le réseau ne sert plus ensuite. */
-async function telecharger(adresse: string, abandon: AbortSignal): Promise<string> {
-  const reponse = await fetch(adresse, { signal: abandon });
-  if (!reponse.ok) throw new Error(`${adresse} : ${reponse.status}`);
-  return URL.createObjectURL(await reponse.blob());
-}
-
-/** Charge et décode les images d'avance. `pretes` : elles sont là, ou il ne sert plus à rien de les attendre. */
-function useImagesChargees(sources: string[]) {
-  const [pretes, setPretes] = useState(false);
-  const [locales, setLocales] = useState<Record<string, string>>({});
-  const liste = sources.join("\n");
-
-  useEffect(() => {
-    const abandon = new AbortController();
-    const adresses: string[] = [];
-    const finir = () => {
-      if (!abandon.signal.aborted) setPretes(true);
-    };
-    const charger = async (source: string) => {
-      const locale = await telecharger(source, abandon.signal);
-      adresses.push(locale);
-      await Object.assign(new Image(), { src: locale }).decode();
-      if (!abandon.signal.aborted) setLocales((deja) => ({ ...deja, [source]: locale }));
-    };
-    setPretes(false);
-    setLocales({});
-    Promise.allSettled(liste.split("\n").filter(Boolean).map(charger)).then(finir);
-    const delai = setTimeout(finir, PATIENCE_IMAGES);
-    return () => {
-      abandon.abort();
-      clearTimeout(delai);
-      adresses.forEach((adresse) => URL.revokeObjectURL(adresse));
-    };
-  }, [liste]);
-
-  return { pretes, locales };
 }
 
 /** Personne ne touche l'écran pendant l'écoute : sans cela, le téléphone l'éteint au milieu de la lettre. */

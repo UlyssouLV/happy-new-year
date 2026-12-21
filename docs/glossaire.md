@@ -7,6 +7,7 @@
 - **Pause** : un silence placé après un mot de la lettre, de la durée choisie par l’auteur. Le texte s’arrête et l’image reste.
 - **Vidéo ancrée** : une vidéo placée sur un mot de la lettre. Elle se joue avec son son quand la voix a dit ce mot ; la voix reprend à sa fin.
 - **Chronologie** : la suite voix, pauses et vidéos d’une lettre. L’affichage s’en déduit à tout instant.
+- **Cachet de cire** : le sceau de l’enveloppe, sur la page de l’ami. Il se remplit pendant que la lettre arrive, puis devient « Ouvrir ma lettre » quand la lecture est garantie sans coupure.
 - **Validation** : le geste par lequel l’administrateur déclare une lettre prête. Sans elle, la lettre ne part pas et ne s’ouvre pas.
 - **Envoi** : le message WhatsApp qui apporte son lien à un ami, à une heure choisie. Il ne part jamais deux fois automatiquement.
 - **File** : les envois qui attendent leur heure. Un problème la suspend ; seul l’administrateur la reprend.

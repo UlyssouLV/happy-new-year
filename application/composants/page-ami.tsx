@@ -7,15 +7,17 @@ export const TITRE = "Une lettre pour toi";
 export type Souvenir = { genre: "image" | "video"; fichier: string; position: number; source: string };
 
 type Props = {
-  moment?: "lecture" | "fin";
+  moment?: "accueil" | "lecture" | "fin";
   /**
    * Les souvenirs qui peuvent prendre la place de la nuit, dans l'ordre, et celui qu'on voit. Une vidéo est dans le
-   * lecteur tant qu'elle se joue (`projetee`), puis sur sa toile, qui garde sa dernière image.
+   * lecteur tant qu'elle se joue (`projetee`), puis sur sa toile, qui garde sa dernière image. `enAttente` : la lecture
+   * est arrêtée parce que la suivante n'est pas arrivée.
    */
   vue?: {
     souvenirs: Souvenir[];
     montre?: string;
     projetee: boolean;
+    enAttente: boolean;
     toile: (fichier: string, toile: HTMLCanvasElement | null) => void;
   };
   /** Le lecteur vidéo : le même du premier toucher à la fin, sans quoi le téléphone lui refuserait le son. */
@@ -103,6 +105,11 @@ function Fenetre({ vue, lecteur }: Pick<Props, "vue" | "lecteur">) {
             <canvas key={fichier} ref={(toile) => vue.toile(fichier, toile)} {...etat} />
           );
         })}
+        {vue?.enAttente && (
+          <p role="status" className="attente">
+            Ta lettre se prépare…
+          </p>
+        )}
       </div>
     </div>
   );

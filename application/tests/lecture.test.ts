@@ -1,9 +1,12 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
 import { type Browser, type BrowserContextOptions, chromium, type Page, webkit } from "playwright-core";
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, onTestFinished, test } from "vitest";
 import { Application, AVANT_OUVERTURE, MOT_DE_PASSE, OUVERTURE, type Visiteur } from "./application";
 import { sonMuet, voixInventee } from "./elevenlabs";
+import { Connexion } from "./connexion";
 import { HEIC, photo } from "./photos";
 import { video } from "./videos";
 
@@ -48,8 +51,8 @@ async function preparer(texte: string) {
 }
 
 /** Un visiteur dont les pages notent les pauses que leur propre code demande. */
-async function ouvrirContexte(options: BrowserContextOptions) {
-  const contexte = await navigateur.newContext(options);
+async function ouvrirContexte(options: BrowserContextOptions, creer = () => navigateur.newContext(options)) {
+  const contexte = await creer();
   await contexte.addInitScript(() => {
     const { pause } = HTMLMediaElement.prototype;
     HTMLMediaElement.prototype.pause = function () {
@@ -193,7 +196,7 @@ test("au retour d'une autre application, qui gèle l'affichage ou coupe la voix,
   await verifierCalage(page);
 });
 
-test("tant que la voix n'est pas arrivée, la lettre se prépare ; elle démarre ensuite", async () => {
+test("tant que la voix n'est pas arrivée, rien ne se touche ; la lettre s'ouvre ensuite", async () => {
   let livrer = () => {};
   const livraison = new Promise<void>((resolve) => (livrer = resolve));
   const page = await ouvrirLien(TELEPHONE, (page) =>
@@ -202,20 +205,18 @@ test("tant que la voix n'est pas arrivée, la lettre se prépare ; elle démarre
       await route.continue();
     }),
   );
-  await bouton(page, "Ouvrir ma lettre").click();
-  await page.getByText("Ta lettre se prépare").waitFor();
+  await page.getByText("Ta lettre arrive…").waitFor();
+  await page.waitForTimeout(500);
+  expect(await page.getByRole("button").count()).toBe(0);
   expect((await relever(page)).mots).toEqual([]);
   livrer();
-  // Un navigateur strict peut redemander un toucher après l'attente : le bouton est alors revenu.
-  await bouton(page, "Mettre en pause").or(bouton(page, "Ouvrir ma lettre")).waitFor();
-  if (await bouton(page, "Ouvrir ma lettre").isVisible()) await bouton(page, "Ouvrir ma lettre").click();
+  await bouton(page, "Ouvrir ma lettre").click();
   await attendreInstant(page, 1);
   await verifierCalage(page);
 });
 
 test("si la voix n'arrive pas, l'ami peut lire le texte ou réessayer", async () => {
   const page = await ouvrirLien(TELEPHONE, (page) => page.route("**/voix?*", (route) => route.abort()));
-  await bouton(page, "Ouvrir ma lettre").click();
   await page.getByText("La voix n’arrive pas").waitFor();
   await bouton(page, "Lire le texte").click();
   expect(await texteComplet(page)).toEqual(MOTS.map(({ texte }) => texte));
@@ -224,6 +225,7 @@ test("si la voix n'arrive pas, l'ami peut lire le texte ou réessayer", async ()
   await page.getByText("La voix n’arrive pas").waitFor();
   await page.unroute("**/voix?*");
   await bouton(page, "Réessayer").click();
+  await bouton(page, "Ouvrir ma lettre").click();
   await attendreInstant(page, 1);
   await verifierCalage(page);
 });
@@ -232,12 +234,14 @@ test("un son illisible est annoncé comme un échec, pas comme une attente", asy
   const page = await ouvrirLien(TELEPHONE, (page) =>
     page.route("**/voix?*", (route) => route.fulfill({ contentType: "audio/mpeg", body: "pas un son" })),
   );
-  await bouton(page, "Ouvrir ma lettre").click();
   await page.getByText("La voix n’arrive pas").waitFor();
 });
 
 /** Toute la page avant le toucher, sauf l'adresse du son, propre à chaque visite. */
-const accueil = async (page: Page) => (await page.locator("main").innerHTML()).replace(/ ?src="[^"]*"/, "");
+const accueil = async (page: Page) => {
+  await bouton(page, "Ouvrir ma lettre").waitFor();
+  return (await page.locator("main").innerHTML()).replace(/ ?src="[^"]*"/, "");
+};
 
 test("avant l'ouverture, l'aperçu de l'administrateur montre la page de l'ami", async () => {
   const contexte = await ouvrirContexte(TELEPHONE);
@@ -289,6 +293,8 @@ test("la page reste lisible sur petit téléphone et sur ordinateur, et suit le 
       expect(await page.evaluate(() => document.documentElement.scrollWidth), taille).toBeLessThanOrEqual(width);
     };
     await dansEcran("Ouvrir ma lettre");
+    const consigne = (await page.getByText("Mets le son").boundingBox())!;
+    expect(consigne.y + consigne.height, taille).toBeLessThanOrEqual(height);
     await bouton(page, "Ouvrir ma lettre").click();
     await bouton(page, "Mettre en pause").click();
     await dansEcran("Reprendre");
@@ -403,11 +409,11 @@ test("les images arrivent avant la lecture, puis se passent du réseau jusqu'au 
       await route.continue();
     }),
   );
-  await bouton(page, "Ouvrir ma lettre").click();
-  await page.getByText("Ta lettre se prépare").waitFor();
+  await page.getByText("Ta lettre arrive…").waitFor();
+  await page.waitForTimeout(500);
+  expect(await page.getByRole("button").count()).toBe(0);
   livrer();
-  await bouton(page, "Mettre en pause").or(bouton(page, "Ouvrir ma lettre")).waitFor();
-  if (await bouton(page, "Ouvrir ma lettre").isVisible()) await bouton(page, "Ouvrir ma lettre").click();
+  await bouton(page, "Ouvrir ma lettre").click();
   await bouton(page, "Mettre en pause").click();
 
   await page.context().setOffline(true);
@@ -427,7 +433,7 @@ test("les images arrivent avant la lecture, puis se passent du réseau jusqu'au 
 
 test("une image qui n'arrive pas n'empêche pas d'écouter la lettre", async () => {
   await ancrer("ri");
-  const page = await ouvrirLien(TELEPHONE, (page) => page.route("**/images/*", (route) => route.abort()));
+  const page = await ouvrirLien(TELEPHONE, (page) => page.route("**/images/*", (route) => route.fulfill({ status: 404 })));
   await bouton(page, "Ouvrir ma lettre").click();
   await attendreInstant(page, 1);
   await placer(page, TEXTE.indexOf("ri") / 10 + 0.05);
@@ -834,7 +840,7 @@ test("aller plus loin dans la voix quitte la vidéo, revenir en arrière la rejo
 
 test("une vidéo qui n'arrive pas n'empêche pas d'écouter la lettre", async () => {
   await filmer([["Camille,", 1]]);
-  const page = await ouvrirLien(TELEPHONE, (page) => page.route("**/videos/*", (route) => route.abort()));
+  const page = await ouvrirLien(TELEPHONE, (page) => page.route("**/videos/*", (route) => route.fulfill({ status: 404 })));
   await bouton(page, "Ouvrir ma lettre").click();
   await attendreInstant(page, finDe("Camille,") + 0.5);
   expect(await souvenirVu(page)).toBe(null);
@@ -845,7 +851,6 @@ test("dans le texte complet, chaque vidéo est à sa place et se lit d'un touche
   await ancrer("ri");
   await filmer([["Camille,", 1], ["Noël", 1]], 3);
   const page = await ouvrirLien(TELEPHONE, (page) => page.route("**/voix?*", (route) => route.abort()));
-  await bouton(page, "Ouvrir ma lettre").click();
   await bouton(page, "Lire le texte").click();
   const suite = await page.getByRole("article").evaluate((article) =>
     [...article.childNodes].flatMap((noeud) =>
@@ -892,6 +897,131 @@ test("la vidéo tient à l'écran avec le texte, sur petit téléphone, couché 
     ];
     expect(mot.y).toBeGreaterThanOrEqual(feuille.y);
     expect(mot.y + mot.height).toBeLessThanOrEqual(feuille.y + feuille.height);
+  }
+});
+
+/** La page de l'ami à travers une connexion que le test règle. `debit` : la part des vidéos reçue par seconde. */
+async function ouvrirParConnexion(debit: number, options: BrowserContextOptions = TELEPHONE) {
+  app.regler(OUVERTURE);
+  const connexion = await new Connexion(app.url).lancer();
+  onTestFinished(() => connexion.arreter());
+  const base = new Database(path.join(app.donnees, "lettres.sqlite"), { readonly: true });
+  const poids = base.prepare("SELECT sum(taille_convertie) FROM videos").pluck().get() as number;
+  base.close();
+  connexion.debit = debit * poids;
+  // Un vrai profil, comme celui de l'ami : en navigation privée, l'iPhone n'ouvre pas son disque à la page.
+  const profil = mkdtempSync(path.join(tmpdir(), "profil-"));
+  const contexte = await ouvrirContexte(options, () => navigateur.browserType().launchPersistentContext(profil, options));
+  onTestFinished(async () => {
+    await contexte.close();
+    rmSync(profil, { recursive: true, force: true });
+  });
+  const page = await contexte.newPage();
+  page.setDefaultTimeout(10_000);
+  await page.addInitScript(() => {
+    const enMemoire: string[] = [];
+    Object.assign(window, { enMemoire });
+    const creer = URL.createObjectURL;
+    URL.createObjectURL = (objet) => {
+      if (objet instanceof Blob && !(objet instanceof File)) enMemoire.push(objet.type);
+      return creer(objet);
+    };
+  });
+  await page.goto(connexion.url + ami.chemin);
+  return { page, connexion, poids };
+}
+const seconde = () => performance.now() / 1000;
+
+test("sur une connexion lente, la lettre s'ouvre dès que la vidéo peut finir d'arriver avant son instant", async () => {
+  await filmer([["Sète.", 1]]); // elle se joue vers 6 s
+  const depart = seconde();
+  const { page, connexion, poids } = await ouvrirParConnexion(1 / 8);
+  await page.getByText("Ta lettre arrive…").waitFor();
+  expect(await page.getByRole("button").count()).toBe(0);
+  await bouton(page, "Ouvrir ma lettre").click();
+  expect(seconde() - depart).toBeGreaterThan(2);
+  expect(connexion.recu).toBeGreaterThan(poids * 0.2);
+  expect(connexion.recu).toBeLessThan(poids * 0.9); // le reste arrive pendant la lecture
+
+  await attendreVideo(page);
+  expect(await page.getByText("Ta lettre se prépare…").count()).toBe(0);
+  await attendreInstant(page, finDe("Sète.") + 0.3);
+  await verifierCalage(page);
+  // Seuls la voix et les images passent par la mémoire, et la vidéo n'a été téléchargée qu'une fois.
+  expect(await page.evaluate(() => (window as unknown as { enMemoire: string[] }).enMemoire)).toEqual(["audio/mpeg"]);
+  expect(connexion.recu).toBe(poids);
+});
+
+test("si le débit s'effondre pendant la lecture, tout attend la vidéo, puis reprend au même instant", async () => {
+  const revision = await filmer([["Sète.", 1]]);
+  await poserPauses([["Sète.", 0.5]], revision);
+  const { page, connexion, poids } = await ouvrirParConnexion(1 / 8);
+  await bouton(page, "Ouvrir ma lettre").click();
+  connexion.debit = 0;
+  const indicateur = page.getByText("Ta lettre se prépare…");
+  await indicateur.waitFor();
+  await verifierSilence(page, "Sète.", 1500); // plus que la pause, qui n'a pas commencé
+  expect(await indicateur.isVisible()).toBe(true);
+  expect(await releverVideo(page)).toMatchObject({ enPause: true, montree: false });
+
+  // Le bouton pause garde son sens pendant l'attente : la vidéo arrivée ne se lance pas sans l'ami.
+  await bouton(page, "Mettre en pause").click();
+  connexion.debit = Infinity;
+  await expect.poll(() => connexion.recu).toBe(poids);
+  await page.waitForTimeout(500);
+  await verifierSilence(page, "Sète.", 400);
+  await bouton(page, "Reprendre").click();
+  await attendreVideo(page);
+  expect(await indicateur.count()).toBe(0);
+  await attendreInstant(page, finDe("Sète.") + 0.3);
+  await verifierCalage(page);
+});
+
+test("une vidéo attendue se joue d'elle-même à son arrivée, et une coupure ne fait rien retélécharger", async () => {
+  await filmer([["Sète.", 1]]);
+  const { page, connexion, poids } = await ouvrirParConnexion(1 / 8);
+  await bouton(page, "Ouvrir ma lettre").click();
+  connexion.debit = 0;
+  await page.getByText("Ta lettre se prépare…").waitFor();
+  connexion.couper();
+  connexion.debit = Infinity;
+  await attendreVideo(page);
+  await attendreInstant(page, finDe("Sète.") + 0.3);
+  await verifierCalage(page);
+  expect(connexion.plages).toHaveLength(2);
+  expect(connexion.plages[1]).toMatch(/^bytes=[1-9]\d*-$/);
+  expect(connexion.recu).toBeLessThan(poids * 1.2);
+});
+
+test("si le téléphone refuse son disque, la vidéo se joue quand même, depuis le serveur", async () => {
+  await filmer([["Camille,", 1]]);
+  const page = await ouvrirLien(TELEPHONE, (page) =>
+    page.addInitScript(() => {
+      navigator.storage.getDirectory = () => Promise.reject(new DOMException("", "SecurityError"));
+    }),
+  );
+  await bouton(page, "Ouvrir ma lettre").click();
+  await attendreVideo(page);
+  expect(await page.locator(".vitre video").getAttribute("src")).toMatch(/^\/l\//);
+  await attendreInstant(page, finDe("Camille,") + 0.3);
+  await verifierCalage(page);
+});
+
+test("le cachet de cire se remplit sans pourcentage, et sans mouvement si l'ami a réduit les animations", async () => {
+  await filmer([["Sète.", 1]]);
+  for (const reducedMotion of ["no-preference", "reduce"] as const) {
+    const { page } = await ouvrirParConnexion(1 / 8, { ...TELEPHONE, reducedMotion });
+    const cire = () =>
+      page.locator(".cachet").evaluate((cachet) => {
+        const { transform, transitionDuration } = getComputedStyle(cachet, "::before");
+        return { hauteur: new DOMMatrix(transform).d, anime: parseFloat(transitionDuration) > 0 };
+      });
+    await page.waitForTimeout(500);
+    const avant = await cire();
+    expect(avant.anime).toBe(reducedMotion === "no-preference");
+    expect(await page.locator("main").innerText()).not.toMatch(/%|\d/);
+    await expect.poll(async () => (await cire()).hauteur).toBeGreaterThan(avant.hauteur);
+    await bouton(page, "Ouvrir ma lettre").waitFor();
   }
 });
 
@@ -1006,7 +1136,7 @@ async function ouvrirAdministration(chemin: string) {
 
 test("la première ouverture est notée au toucher, une seule fois, sans trace des écoutes suivantes", async () => {
   const page = await ouvrirLien();
-  await page.waitForFunction(() => document.querySelector("audio")!.readyState >= 1);
+  await bouton(page, "Ouvrir ma lettre").waitFor(); // tout est chargé
   // Charger la page, comme le fait l'aperçu de WhatsApp, ne compte pas.
   await app.visiteur().page(ami.chemin);
   expect(envoisGardes()[0].ouverte_le).toBeNull();

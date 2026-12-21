@@ -134,6 +134,11 @@ const MIGRATIONS = [
   CREATE INDEX videos_par_ami ON videos (ami_id);
   ALTER TABLE copies_validees ADD COLUMN videos TEXT NOT NULL DEFAULT '[]';
   `,
+  `
+  -- La vidéo convertie, telle que l'ami la télécharge : son poids en octets et sa durée en secondes.
+  ALTER TABLE videos ADD COLUMN taille_convertie INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE videos ADD COLUMN duree REAL NOT NULL DEFAULT 0;
+  `,
 ];
 
 function ouvrir() {

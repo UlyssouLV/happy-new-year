@@ -56,6 +56,69 @@ body:has(.page-ami) {
   outline-offset: 3px;
 }
 
+/* L'enveloppe et son cachet de cire, qui se remplit tant que la lettre arrive. */
+.accueil {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+}
+
+.accueil h1 {
+  margin-top: 1rem;
+}
+
+.enveloppe {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: min(100%, 14rem);
+  margin: auto 0 0.75rem;
+}
+
+.enveloppe svg {
+  grid-area: 1 / 1;
+  display: block;
+  width: 100%;
+}
+
+.page-ami .cachet {
+  --cire: #9b2c2f;
+
+  position: relative;
+  grid-area: 1 / 1;
+  width: 6.25rem;
+  height: 6.25rem;
+  padding: 0;
+  overflow: hidden;
+  border: 2px solid var(--cire);
+  border-radius: 48% 52% 50% 50% / 52% 48% 53% 47%;
+  background: #f3e3dc;
+  box-shadow: 0 2px 6px rgb(29 38 56 / 30%);
+  color: #fff;
+}
+
+.cachet::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--cire);
+  transform: scaleY(var(--rempli));
+  transform-origin: bottom;
+  transition: transform 0.6s linear;
+}
+
+.page-ami button.cachet {
+  background: var(--cire);
+  font-size: 1.125rem;
+  line-height: 1.2;
+}
+
+button.cachet::before {
+  content: none;
+}
+
 /* La vitre en arche, posée sur son appui. */
 .fenetre {
   flex: none;
@@ -109,6 +172,26 @@ body:has(.page-ami) {
   z-index: 1;
   opacity: 1;
   transform: none;
+}
+
+/* Un cheveu de retard ne se dit pas : le message n'apparaît que si l'attente dure. */
+.page-ami .attente {
+  position: absolute;
+  z-index: 2;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  margin: 0;
+  padding: 0.5rem 1rem;
+  background: rgb(13 26 51 / 80%);
+  color: #f7f5ee;
+  animation: annoncer 0s 0.6s backwards;
+}
+
+@keyframes annoncer {
+  from {
+    visibility: hidden;
+  }
 }
 
 /* Une vidéo se voit en entier, sur la nuit, dans une fenêtre plus grande. */
@@ -222,6 +305,31 @@ body:has(.page-ami) {
   margin: 2rem 0;
 }
 
+/* Un petit téléphone debout : l'enveloppe et sa consigne tiennent sous la vitre. */
+@media (max-height: 640px) {
+  .accueil h1 {
+    margin-block: 0.5rem 0.25rem;
+  }
+
+  .enveloppe {
+    width: 10.5rem;
+    margin-bottom: 0.5rem;
+  }
+
+  .page-ami .cachet {
+    width: 5.75rem;
+    height: 5.75rem;
+  }
+
+  .page-ami button.cachet {
+    font-size: 1rem;
+  }
+
+  .page-ami .accueil p {
+    margin-bottom: 0;
+  }
+}
+
 /* Un téléphone couché n'a pas la hauteur pour la vitre et le texte. */
 @media (max-height: 440px) {
   .fenetre {
@@ -240,6 +348,26 @@ body:has(.page-ami) {
 
   .page-ami p {
     margin-bottom: 0.25rem;
+  }
+
+  /* L'enveloppe passe à côté de la fenêtre. */
+  .page-ami[data-moment="accueil"] {
+    flex-direction: row;
+    gap: 1rem;
+    max-width: 900px;
+  }
+
+  .page-ami[data-moment="accueil"] .fenetre {
+    width: 38%;
+    height: 80vh;
+  }
+
+  .accueil {
+    align-self: center;
+  }
+
+  .enveloppe {
+    margin-top: 0.75rem;
   }
 
   .page-ami[data-moment="lecture"]:not([data-illustree]) .fenetre {
@@ -282,6 +410,10 @@ body:has(.page-ami) {
 
   .neige circle {
     animation: none;
+  }
+
+  .cachet::before {
+    transition: none;
   }
 
   .page-ami[data-moment="lecture"] article {

@@ -1,8 +1,7 @@
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import type { Chronologie } from "@/lib/chronologie";
 
-/** `refus` : le navigateur exige un toucher avant de jouer. */
-type Evenement = "depart" | "fin" | "refus";
+type Evenement = "depart" | "fin";
 
 /** Où en est la lecture entre deux instants de la voix. Hors d'un arrêt, c'est la voix qui donne l'heure. */
 type Position = {
@@ -10,15 +9,18 @@ type Position = {
   passes: number;
   /**
    * L'arrêt en cours, silence ou vidéo : le temps déjà écoulé et, s'il court, le moment où il a repris (en
-   * millisecondes). `visible` : la vidéo a commencé, sa première image est là.
+   * millisecondes). `visible` : la vidéo a commencé, sa première image est là. `asseche` : la suite n'arrive pas.
    */
-  arret?: { ecoule: number; depuis?: number; visible?: boolean };
+  arret?: { ecoule: number; depuis?: number; visible?: boolean; asseche?: boolean };
   /** Où la page vient de placer la voix : ce déplacement n'est pas celui de l'ami. */
   calage?: number;
 };
 
-/** Ce qui s'affiche : combien de mots sont dits, combien d'arrêts sont passés, et la vidéo à l'écran. */
-type Affichage = { dits: number; passes: number; projetee?: string };
+/**
+ * Ce qui s'affiche : combien de mots sont dits, combien d'arrêts sont passés, la vidéo à l'écran, et si la lecture attend
+ * une vidéo que la connexion n'a pas encore apportée.
+ */
+type Affichage = { dits: number; passes: number; projetee?: string; enAttente: boolean };
 
 const ecouleDe = ({ ecoule, depuis }: NonNullable<Position["arret"]>) =>
   ecoule + (depuis === undefined ? 0 : (performance.now() - depuis) / 1000);
@@ -28,7 +30,8 @@ type Options = {
   /** Le seul lecteur vidéo de la lettre. Absent si elle n'a pas de vidéo. */
   lecteur: RefObject<HTMLVideoElement | null>;
   chronologie: Chronologie;
-  adresseVideos: string;
+  /** Où lire chaque vidéo arrivée. Tant qu'elle n'y est pas, la chronologie l'attend. */
+  arrives: Record<string, string>;
   enLecture: boolean;
   annoncer: (evenement: Evenement) => void;
   /** Garde la dernière image d'une vidéo finie, juste avant que le lecteur ne charge la suivante. */
@@ -43,13 +46,14 @@ export function useChronologie({
   audio,
   lecteur,
   chronologie: { mots, arrets },
-  adresseVideos,
+  arrives,
   enLecture,
   annoncer,
   figer,
 }: Options) {
   const position = useRef<Position>({ passes: 0 });
-  const [affichage, setAffichage] = useState<Affichage>({ dits: 0, passes: 0 });
+  const [affichage, setAffichage] = useState<Affichage>({ dits: 0, passes: 0, enAttente: false });
+  const sources = useRef(arrives);
   const [enPause, setEnPause] = useState(false);
 
   const gestes = useMemo(() => {
@@ -66,17 +70,31 @@ export function useChronologie({
         if (erreur.name !== "NotAllowedError") return;
         if (position.current.arret) position.current.arret.depuis = undefined;
         setEnPause(true);
-        annoncer("refus");
       });
     };
 
-    /** Met la prochaine vidéo dans le lecteur, qui commence à la charger. Un chargement raté est retenté. */
+    /** Met la prochaine vidéo dans le lecteur, si elle est arrivée. Un chargement raté est retenté. */
     const chargerProchaine = () => {
       const prochaine = arrets.slice(position.current.passes).find(({ video }) => video)?.video;
-      if (!prochaine) return;
-      const source = `${adresseVideos}/${prochaine}`;
+      const source = prochaine && sources.current[prochaine];
+      if (!source) return;
       const video = lecteur.current!;
       if (video.getAttribute("src") !== source || video.error) video.src = source;
+    };
+
+    /** Joue la vidéo de l'arrêt en cours, dès qu'elle est arrivée. */
+    const projeter = () => {
+      if (!sources.current[videoEnCours()!]) return;
+      chargerProchaine();
+      if (!position.current.arret!.visible && lecteur.current!.currentTime > 0) lecteur.current!.currentTime = 0;
+      lancer(lecteur.current!);
+    };
+
+    /** Une vidéo vient d'arriver : elle passe dans le lecteur, et se joue si la chronologie l'attendait. */
+    const approvisionner = () => {
+      const { arret } = position.current;
+      if (!videoEnCours() || arret!.visible) return chargerProchaine();
+      if (arret!.depuis !== undefined && lecteur.current!.paused) projeter();
     };
 
     const entrerEnArret = () => {
@@ -86,10 +104,7 @@ export function useChronologie({
       // La page s'en aperçoit toujours un peu tard : la voix reprendra exactement à la fin du mot.
       if (audio.current!.currentTime > voix) placerVoix(voix);
       setEnPause(false); // à la toute fin du son, le navigateur s'est arrêté de lui-même
-      if (!video) return;
-      chargerProchaine();
-      if (lecteur.current!.currentTime > 0) lecteur.current!.currentTime = 0;
-      lancer(lecteur.current!);
+      if (video) projeter();
     };
 
     const quitterArret = () => {
@@ -124,11 +139,16 @@ export function useChronologie({
       const avant = arrets[passes - 1]?.rang ?? 0;
       const apres = arrets[passes]?.rang ?? Infinity;
       const dits = arret ? apres : Math.min(Math.max(entendus, avant), apres);
-      const projetee = arret?.visible ? videoEnCours() : undefined;
+      const video = videoEnCours();
+      const projetee = arret?.visible ? video : undefined;
+      const enAttente = video !== undefined && (arret!.asseche || !sources.current[video]);
       setAffichage((actuel) =>
-        actuel.dits === dits && actuel.passes === passes && actuel.projetee === projetee
+        actuel.dits === dits &&
+        actuel.passes === passes &&
+        actuel.projetee === projetee &&
+        actuel.enAttente === enAttente
           ? actuel
-          : { dits, passes, projetee },
+          : { dits, passes, projetee, enAttente },
       );
     };
 
@@ -137,9 +157,10 @@ export function useChronologie({
       if (!arret) return lancer(audio.current!);
       arret.depuis ??= performance.now();
       setEnPause(false);
-      if (!videoEnCours()) return;
-      if (lecteur.current!.error) quitterArret();
-      else lancer(lecteur.current!);
+      const video = videoEnCours();
+      if (!video) return;
+      if (sources.current[video] && lecteur.current!.error) quitterArret();
+      else projeter();
     };
 
     /** L'arrêt en cours attend l'ami. */
@@ -209,7 +230,13 @@ export function useChronologie({
       },
       onPlaying: () => {
         if (!videoEnCours()) return;
-        position.current.arret!.visible = true;
+        Object.assign(position.current.arret!, { visible: true, asseche: false });
+        caler();
+      },
+      onWaiting: () => {
+        // Seulement si elle se joue depuis le serveur : la vidéo est l'heure de l'arrêt, tout attend avec elle.
+        if (!videoEnCours() || !sources.current[videoEnCours()!]) return;
+        position.current.arret!.asseche = true;
         caler();
       },
       onPause: () => {
@@ -229,11 +256,14 @@ export function useChronologie({
         caler();
       },
     };
-    return { caler, chargerProchaine, jouer, arreter, recommencer, ecouteurs, ecouteursVideo };
-  }, [audio, lecteur, mots, arrets, adresseVideos, annoncer, figer]);
+    return { caler, approvisionner, jouer, arreter, recommencer, ecouteurs, ecouteursVideo };
+  }, [audio, lecteur, mots, arrets, annoncer, figer]);
 
-  const { caler, chargerProchaine } = gestes;
-  useEffect(chargerProchaine, [chargerProchaine]);
+  const { caler, approvisionner } = gestes;
+  useEffect(() => {
+    sources.current = arrives;
+    approvisionner();
+  }, [arrives, approvisionner]);
 
   // La voix annonce sa position quatre fois par seconde, un silence n'annonce rien : on relit à chaque dessin.
   const avance = enLecture && !enPause;

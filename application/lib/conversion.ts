@@ -51,11 +51,12 @@ const attendue = (fichier: string) =>
 
 async function traiter(fichier: string) {
   let raison: string | null = null;
+  let mesures = { taille: 0, duree: 0 };
   // Retirée ou remplacée entre-temps : inutile de faire attendre les suivantes.
   const abandon = new AbortController();
   const veille = setInterval(() => attendue(fichier) || abandon.abort(), 1000);
   try {
-    await convertir(fichier, abandon.signal);
+    mesures = await convertir(fichier, abandon.signal);
     if (attendue(fichier)) rangerVideo(fichier);
   } catch (erreur) {
     if (!(erreur instanceof EchecConversion) && attendue(fichier)) console.error("Conversion :", erreur);
@@ -65,12 +66,12 @@ async function traiter(fichier: string) {
     clearInterval(veille);
   }
   base()
-    .prepare("UPDATE videos SET etat = ?, raison = ? WHERE fichier = ?")
-    .run(raison === null ? "prete" : "echec", raison, fichier);
+    .prepare("UPDATE videos SET etat = ?, raison = ?, taille_convertie = ?, duree = ? WHERE fichier = ?")
+    .run(raison === null ? "prete" : "echec", raison, mesures.taille, mesures.duree, fichier);
   effacerFichiersInutiles(); // l'original
 }
 
-/** Écrit un MP4 lisible partout, dont la lecture commence avant la fin du téléchargement. */
+/** Écrit un MP4 lisible partout, dont la lecture commence avant la fin du téléchargement, et le mesure. */
 async function convertir(fichier: string, signal: AbortSignal) {
   const { original, converti } = cheminsConversion(fichier);
   if (!existsSync(original)) throw new EchecConversion("L’original manque sur le serveur. Renvoie la vidéo.");
@@ -101,6 +102,9 @@ async function convertir(fichier: string, signal: AbortSignal) {
     ],
     signal,
   );
+  const mesures = await lancer("ffprobe", ["-show_entries", "format=size,duration", "-of", "json", converti], signal);
+  const { size, duration } = JSON.parse(mesures).format;
+  return { taille: Number(size), duree: Number(duration) };
 }
 
 /** Lance un des outils de ffmpeg et rend ce qu'il écrit. Il passe après l'application, et s'arrête avec elle. */
