@@ -332,6 +332,35 @@ test("après l'ouverture, changer une vidéo demande confirmation et l'ami garde
   expect(dossier("videos")).toEqual([nouvelle]);
 });
 
+test("repasser en brouillon ne touche ni à la voix, ni aux images, ni aux pauses, ni aux vidéos", async () => {
+  const fichier = await preparer(SETE);
+  await noter(
+    await admin.requete(adresse(`images?position=${LYON}&revision=${revision}`), {
+      method: "POST",
+      headers: { "content-type": "application/octet-stream" },
+      body: new Uint8Array(await photo("jpeg")),
+    }),
+  );
+  await geste("POST", "pauses", { position: SETE, duree: 2 });
+  await geste("POST", "voix");
+  /** Tout ce que la lettre porte, sans son état ni sa révision. */
+  const contenu = ({ statut, etat, revision, ...reste }: Record<string, unknown>) => reste;
+  const validee = contenu(await valider());
+  expect(validee).toMatchObject({ images: [{}], pauses: [{}], videos: [{ fichier }] });
+
+  const avant = await geste("DELETE", "lettre/validation");
+  expect(avant).toMatchObject({ statut: 200, etat: "brouillon" });
+  expect(contenu(avant)).toEqual(validee);
+  expect((await voir(fichier)).status).toBe(200);
+  expect((await valider()).statut).toBe(200); // rien à refaire : la lettre se revalide telle quelle
+
+  app.regler(APRES_OUVERTURE);
+  const apres = await geste("DELETE", "lettre/validation", { confirmer: true });
+  expect(apres).toMatchObject({ statut: 200, etat: "correction" });
+  expect(contenu(apres)).toEqual(validee);
+  expect((await recevoir(fichier)).status).toBe(200);
+});
+
 test("la vidéo se demande par plages", async () => {
   const fichier = await preparer(SETE);
   await geste("POST", "voix");

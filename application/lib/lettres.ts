@@ -224,6 +224,9 @@ export function validerLettre(id: number, { revision }: Corps) {
   return resultat;
 }
 
+/** Retire la validation sans rien changer à la lettre : mêmes règles qu'une modification, donc après l'ouverture l'ami garde sa copie. */
+export const repasserEnBrouillon = (id: number, corps: Corps) => modifierAncres(id, corps, () => {});
+
 type ImagePlacee = { fichier: string; position: number };
 /** `taille`, en octets, et `duree`, en secondes, disent à la page si la vidéo arrivera à temps. */
 export type VideoPlacee = { fichier: string; position: number; taille: number; duree: number };

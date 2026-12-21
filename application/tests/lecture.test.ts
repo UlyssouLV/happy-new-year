@@ -1206,3 +1206,29 @@ test("la file suspendue se reprend d'un toucher, sans perdre la lettre en cours 
   await bouton(page, "Reprendre la file").waitFor({ state: "detached" });
   expect(await page.getByLabel("Texte de la lettre").inputValue()).toBe("Un brouillon.");
 });
+
+test("« Repasser en brouillon » n'apparaît que sur une lettre validée et demande confirmation après l'ouverture", async () => {
+  const page = await ouvrirAdministration(`/admin/amis/${ami.id}`);
+  const etat = (nom: string) => page.locator(`[data-etat="${nom}"]`).waitFor();
+  const repasser = bouton(page, "Repasser en brouillon");
+  await etat("brouillon");
+  expect(await repasser.count()).toBe(0);
+
+  await bouton(page, "Valider la lettre").click();
+  await etat("validee");
+  await repasser.click();
+  await etat("brouillon");
+  await repasser.waitFor({ state: "detached" });
+
+  await bouton(page, "Valider la lettre").click();
+  await etat("validee");
+  app.regler(OUVERTURE);
+  await repasser.click();
+  await bouton(page, "Annuler").click();
+  await etat("validee");
+  await repasser.click();
+  await bouton(page, "Corriger quand même").click();
+  await etat("correction");
+  expect(await repasser.count()).toBe(0);
+  expect(await page.getByLabel("Texte de la lettre").inputValue()).toBe(TEXTE);
+});

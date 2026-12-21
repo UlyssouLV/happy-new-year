@@ -1,4 +1,6 @@
 import { requeteAdministrateur } from "@/lib/api";
-import { validerLettre } from "@/lib/lettres";
+import { repasserEnBrouillon, validerLettre } from "@/lib/lettres";
 
 export const POST = requeteAdministrateur((corps, id) => validerLettre(id, corps));
+
+export const DELETE = requeteAdministrateur((corps, id) => repasserEnBrouillon(id, corps));

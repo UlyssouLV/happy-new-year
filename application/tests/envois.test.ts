@@ -269,6 +269,16 @@ test("une lettre non validée est retenue et signalée, les suivantes partent, e
   expect(recus()).toEqual(["+33639980002", "+33639980001"]);
 });
 
+test("une lettre repassée en brouillon avant son heure est retenue", async () => {
+  const camille = await ajouterValide("Camille");
+  const retrait = await admin.envoyer("DELETE", `/api/admin/amis/${camille.id}/lettre/validation`, { revision: 2 });
+  expect(retrait.status).toBe(200);
+  app.regler(OUVERTURE);
+  demarrerRelie();
+  await jusqua(async () => expect(await envoi("Camille")).toContain("Retenu"));
+  expect(recus()).toEqual([]);
+});
+
 test("modifier une lettre validée avant son heure la retient", async () => {
   const camille = await ajouterValide("Camille");
   await admin.envoyer("PUT", `/api/admin/amis/${camille.id}/lettre`, { texte: "Autre texte.", revision: 2 });

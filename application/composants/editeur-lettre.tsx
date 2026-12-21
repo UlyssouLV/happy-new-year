@@ -21,7 +21,7 @@ const RELECTURE = 2000;
 
 /** Un geste : ce qu'il demande une fois le texte enregistré, et ce qu'il annonce une fois fait. */
 type Geste = {
-  nom: "enregistrer" | "generer" | "valider" | "image" | "ancre";
+  nom: "enregistrer" | "generer" | "valider" | "brouillon" | "image" | "ancre";
   suite?: (revision: number, confirmer: boolean) => Promise<Reponse<Resume>>;
   fait: string;
 };
@@ -85,6 +85,11 @@ export function EditeurLettre({ ami }: { ami: Pick<Ami, "id" | "texte"> & Resume
     nom: "valider",
     suite: (revision) => envoyer("POST", `${chemin}/lettre/validation`, { revision }),
     fait: "Lettre validée.",
+  };
+  const repasserEnBrouillon: Geste = {
+    nom: "brouillon",
+    suite: (revision, confirmer) => envoyer("DELETE", `${chemin}/lettre/validation`, { revision, confirmer }),
+    fait: "Lettre repassée en brouillon.",
   };
   const ancrerImage = (position: number, photo: File): Geste => ({
     nom: "image",
@@ -198,6 +203,20 @@ export function EditeurLettre({ ami }: { ami: Pick<Ami, "id" | "texte"> & Resume
             <button type="button" disabled={occupe || (etat === "validee" && !modifie)} onClick={() => agir(valider)}>
               Valider la lettre
             </button>
+            {etat === "validee" && (
+              <>
+                {" "}
+                {/* Un texte modifié la repassera en brouillon dès son enregistrement. */}
+                <button
+                  type="button"
+                  className="discret"
+                  disabled={occupe || modifie}
+                  onClick={() => agir(repasserEnBrouillon)}
+                >
+                  Repasser en brouillon
+                </button>
+              </>
+            )}
           </p>
         )}
         <p role="alert">{erreur}</p>
