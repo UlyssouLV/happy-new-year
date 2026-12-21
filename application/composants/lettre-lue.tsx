@@ -4,21 +4,21 @@ import { useRouter } from "next/navigation";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { etablirChronologie } from "@/lib/chronologie";
 import type { LettreLue as Lettre } from "@/lib/lettres";
-import { PageAmi, Photo, TITRE } from "./page-ami";
+import { PageAmi, Photo, type Souvenir, TITRE } from "./page-ami";
 import { useChronologie } from "./use-chronologie";
 
 type Moment = "accueil" | "preparation" | "lecture" | "fin";
 /** Le son arrive en entier avant de jouer : une connexion lente fait attendre, elle ne hache pas la voix. */
 type Son = { etat: "en-route" } | { etat: "pret"; adresse: string } | { etat: "echec" };
 
-type ImageLue = { fichier: string; position: number; source: string };
-
 /** Passé ce délai, la voix n'attend plus les images : elles apparaîtront si elles arrivent. */
 const PATIENCE_IMAGES = 30_000;
+/** Le plus grand côté d'une dernière image gardée, en pixels : assez pour l'écran, peu pour la mémoire du téléphone. */
+const COTE_TOILE = 1280;
 
 type Props = {
   lettre: Lettre;
-  /** Le son et les images sont dessous. */
+  /** Le son, les images et les vidéos sont dessous. */
   adresse: string;
   /** Où noter la première ouverture. Absente de l'aperçu, qui ne compte pas. */
   ouverture?: string;
@@ -28,15 +28,24 @@ type Props = {
 export function LettreLue({ lettre, adresse, ouverture }: Props) {
   const router = useRouter();
   const audio = useRef<HTMLAudioElement>(null);
+  const lecteur = useRef<HTMLVideoElement>(null);
   const [moment, setMoment] = useState<Moment>("accueil");
   const [essai, setEssai] = useState(0);
   const [son, setSon] = useState<Son>({ etat: "en-route" });
   const source = `${adresse}/voix?fichier=${lettre.fichierVoix}`;
   const { pretes, locales } = useImagesChargees(lettre.images.map(({ fichier }) => `${adresse}/images/${fichier}`));
-  const images: ImageLue[] = lettre.images.map(({ fichier, position }) => {
-    const distante = `${adresse}/images/${fichier}`;
-    return { fichier, position, source: locales[distante] ?? distante }; // absente, elle se redemande à l'affichage
-  });
+  const souvenirs: Souvenir[] = [
+    ...lettre.images.map((image) => {
+      const distante = `${adresse}/images/${image.fichier}`;
+      // absente, elle se redemande à l'affichage
+      return { ...image, genre: "image" as const, source: locales[distante] ?? distante };
+    }),
+    ...lettre.videos.map((video) => ({
+      ...video,
+      genre: "video" as const,
+      source: `${adresse}/videos/${video.fichier}`,
+    })),
+  ].sort((a, b) => a.position - b.position);
   const pret = son.etat === "pret" && pretes;
 
   useEffect(() => {
@@ -57,20 +66,39 @@ export function LettreLue({ lettre, adresse, ouverture }: Props) {
     };
   }, [source, essai]);
 
-  const chronologie = useMemo(() => etablirChronologie(lettre.mots, lettre.pauses), [lettre]);
-  const { instant, enPause, jouer, arreter, recommencer, ecouteurs } = useChronologie(
+  // La dernière image de chaque vidéo jouée passe sur sa toile : le lecteur est alors libre de charger la suivante.
+  const toiles = useRef(new Map<string, HTMLCanvasElement>());
+  const [figees, setFigees] = useState<string[]>([]);
+  const figer = useCallback((fichier: string, video: HTMLVideoElement) => {
+    const toile = toiles.current.get(fichier);
+    if (!toile || !video.videoWidth) return;
+    const echelle = Math.min(1, COTE_TOILE / Math.max(video.videoWidth, video.videoHeight));
+    toile.width = Math.round(video.videoWidth * echelle);
+    toile.height = Math.round(video.videoHeight * echelle);
+    toile.getContext("2d")!.drawImage(video, 0, 0, toile.width, toile.height);
+    setFigees((deja) => [...deja, fichier]);
+  }, []);
+  const toile = useCallback((fichier: string, element: HTMLCanvasElement | null) => {
+    if (element) toiles.current.set(fichier, element);
+    else toiles.current.delete(fichier);
+  }, []);
+
+  const chronologie = useMemo(() => etablirChronologie(lettre.mots, lettre.pauses, lettre.videos), [lettre]);
+  // Le texte et le souvenir montré ne dépendent que de la position dans la chronologie.
+  const { dits, passes, projetee, enPause, jouer, arreter, recommencer, ecouteurs, ecouteursVideo } = useChronologie({
     audio,
+    lecteur,
     chronologie,
-    moment === "lecture",
-    useCallback((evenement) => {
+    adresseVideos: `${adresse}/videos`,
+    enLecture: moment === "lecture",
+    annoncer: useCallback((evenement) => {
       if (evenement === "depart") setMoment("lecture");
       else if (evenement === "fin") setMoment("fin");
       // Après une longue attente, le navigateur peut exiger un nouveau toucher : le bouton revient.
       else setMoment((actuel) => (actuel === "preparation" ? "accueil" : actuel));
     }, []),
-  );
-  // Le texte et l'image ne dépendent que de la position dans la chronologie.
-  const dits = chronologie.mots.filter(({ debut }) => debut <= instant).length;
+    figer,
+  });
 
   useEcranAllume(moment === "lecture" && !enPause);
 
@@ -91,6 +119,7 @@ export function LettreLue({ lettre, adresse, ouverture }: Props) {
   function commencer() {
     noterOuverture();
     setMoment("preparation");
+    setFigees([]);
     recommencer();
     if (pret) {
       jouer(); // dans le toucher même : Safari l'exige
@@ -100,14 +129,32 @@ export function LettreLue({ lettre, adresse, ouverture }: Props) {
     }
   }
 
-  // L'image montrée : la dernière dont le mot est dit.
+  // Le souvenir montré : le dernier dont le mot est dit. Une vidéo attend de se jouer, puis laisse sa dernière image.
   const dernierDit = lettre.mots[dits - 1]?.position ?? -1;
-  const montree = images.filter(({ position }) => position <= dernierDit).at(-1)?.fichier;
+  const passees = chronologie.arrets.slice(0, passes).flatMap(({ video }) => video ?? []);
+  const montre = souvenirs.findLast(
+    ({ genre, fichier, position }) =>
+      position <= dernierDit &&
+      (genre === "image" || fichier === projetee || (passees.includes(fichier) && figees.includes(fichier))),
+  )?.fichier;
 
   return (
     <PageAmi
       moment={moment === "lecture" || moment === "fin" ? moment : undefined}
-      vue={moment === "lecture" ? { images, montree } : undefined}
+      vue={moment === "lecture" ? { souvenirs, montre, projetee: projetee !== undefined, toile } : undefined}
+      lecteur={
+        lettre.videos.length > 0 && (
+          <video
+            ref={lecteur}
+            className={projetee ? "montree" : undefined}
+            aria-hidden={!projetee}
+            preload="auto"
+            playsInline
+            disablePictureInPicture
+            {...ecouteursVideo}
+          />
+        )
+      }
     >
       <audio
         ref={audio}
@@ -171,7 +218,7 @@ export function LettreLue({ lettre, adresse, ouverture }: Props) {
 
       {moment === "fin" && (
         <>
-          <TexteComplet texte={lettre.texte} images={images} />
+          <TexteComplet texte={lettre.texte} souvenirs={souvenirs} />
           <div className="gestes">
             <button type="button" onClick={commencer}>
               {dits > 0 ? "Revoir depuis le début" : "Écouter la lettre"}
@@ -196,8 +243,10 @@ function Ecriture({ lettre: { texte, mots }, dits }: { lettre: Lettre; dits: num
       feuille.current!.scrollTop = dernier.offsetTop + 2 * dernier.offsetHeight - clientHeight;
     };
     suivre();
-    window.addEventListener("resize", suivre);
-    return () => window.removeEventListener("resize", suivre);
+    // L'écran tourne, ou la fenêtre grandit pour une vidéo.
+    const observateur = new ResizeObserver(suivre);
+    observateur.observe(feuille.current!);
+    return () => observateur.disconnect();
   }, [dits]);
 
   return (
@@ -213,22 +262,40 @@ function Ecriture({ lettre: { texte, mots }, dits }: { lettre: Lettre; dits: num
   );
 }
 
-/** La lettre entière. Chaque image suit la ligne de son mot, pour ne pas couper une phrase. */
-function TexteComplet({ texte, images }: { texte: string; images: ImageLue[] }) {
+/** La lettre entière. Chaque souvenir suit la ligne de son mot, pour ne pas couper une phrase. */
+function TexteComplet({ texte, souvenirs }: { texte: string; souvenirs: Souvenir[] }) {
   const finDeLigne = (position: number) => {
     const fin = texte.indexOf("\n", position);
     return fin < 0 ? texte.length : fin + 1;
   };
   return (
     <article>
-      {images.map(({ fichier, source, position }, rang) => (
+      {souvenirs.map(({ genre, fichier, source, position }, rang) => (
         <Fragment key={fichier}>
-          {texte.slice(rang ? finDeLigne(images[rang - 1].position) : 0, finDeLigne(position))}
-          <Photo source={source} />
+          {texte.slice(rang ? finDeLigne(souvenirs[rang - 1].position) : 0, finDeLigne(position))}
+          {genre === "image" ? <Photo source={source} /> : <Video source={source} />}
         </Fragment>
       ))}
-      {texte.slice(images.length ? finDeLigne(images.at(-1)!.position) : 0)}
+      {texte.slice(souvenirs.length ? finDeLigne(souvenirs.at(-1)!.position) : 0)}
     </article>
+  );
+}
+
+/** Une vidéo à relire quand on veut. En lancer une arrête les autres. */
+function Video({ source }: { source: string }) {
+  return (
+    <video
+      src={`${source}#t=0.001`} // sans cet instant, l'iPhone laisse un cadre vide au lieu de la première image
+      aria-label="Vidéo"
+      controls
+      playsInline
+      preload="metadata"
+      onPlay={({ currentTarget }) => {
+        for (const autre of currentTarget.closest("article")!.querySelectorAll("video")) {
+          if (autre !== currentTarget) autre.pause();
+        }
+      }}
+    />
   );
 }
 

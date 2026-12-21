@@ -222,7 +222,7 @@ export function validerLettre(id: number, { revision }: Corps) {
 }
 
 type ImagePlacee = { fichier: string; position: number };
-type VideoPlacee = { fichier: string; position: number };
+export type VideoPlacee = { fichier: string; position: number };
 export type PausePlacee = { position: number; duree: number };
 
 /** Ce qu'il faut pour écouter une lettre : son texte, le son, l'heure de chaque mot, les images, les pauses et les vidéos dans l'ordre du texte. */

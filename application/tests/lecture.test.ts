@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "vitest
 import { Application, AVANT_OUVERTURE, MOT_DE_PASSE, OUVERTURE, type Visiteur } from "./application";
 import { sonMuet, voixInventee } from "./elevenlabs";
 import { HEIC, photo } from "./photos";
+import { video } from "./videos";
 
 // La voix inventée dit un caractère par dixième de seconde : cette lettre dure une dizaine de secondes.
 const TEXTE = "Chère Camille,\n\nCette année, nous avons ri sous la pluie de Sète.\nÀ très vite, et « joyeux Noël » ! 🎄";
@@ -591,7 +592,7 @@ test("deux pauses au même instant de la voix se suivent, la dernière avant la 
   await attendreSilence(page, "!");
   const sansSapin = MOTS.slice(0, -1).map(({ texte }) => texte);
   expect((await relever(page)).mots).toEqual(sansSapin);
-  await expect.poll(async () => (await relever(page)).mots.at(-1), { timeout: 5_000 }).toBe("🎄");
+  await expect.poll(async () => (await relever(page)).mots.at(-1), { timeout: 5_000, interval: 50 }).toBe("🎄");
   expect(await bouton(page, "Mettre en pause").isVisible()).toBe(true); // encore dans la lecture
   await bouton(page, "Revoir depuis le début").waitFor();
   // Le texte complet ne montre rien des pauses.
@@ -613,6 +614,296 @@ test("aller plus loin ou revenir en arrière dans la voix passe ou retrouve les 
   await placer(page, 1);
   await attendreSilence(page, "Camille,");
   await verifierSilence(page, "Camille,", 400);
+});
+
+/** Ancre une vidéo de `duree` secondes sur chaque mot cité, et attend sa conversion. Rend la dernière révision. */
+async function filmer(videos: [mot: string, duree: number][], revision = 2) {
+  const adresse = `/api/admin/amis/${ami.id}/videos`;
+  for (const [mot, duree] of videos) {
+    const position = TEXTE.indexOf(mot);
+    const contenu = video("mov", { duree });
+    const ancree = await admin.envoyer("POST", adresse, {
+      ...{ position, revision, nom: "IMG_1.MOV", taille: contenu.length, modifieLe: 1 },
+    });
+    expect(ancree.status).toBe(200);
+    const lettre = (await ancree.json()) as { revision: number; videos: { fichier: string; position: number }[] };
+    ({ revision } = lettre);
+    const { fichier } = lettre.videos.find((video) => video.position === position)!;
+    const envoi = await admin.requete(`${adresse}/${fichier}/morceaux?debut=0`, {
+      method: "POST",
+      headers: { "content-type": "application/octet-stream" },
+      body: new Uint8Array(contenu),
+    });
+    expect(envoi.status).toBe(200);
+  }
+  await expect
+    .poll(
+      async () => {
+        const { videos } = (await (await admin.requete(adresse)).json()) as { videos: { etat: string }[] };
+        return videos.every(({ etat }) => etat === "prete");
+      },
+      { timeout: 15_000 },
+    )
+    .toBe(true);
+  await admin.envoyer("POST", `/api/admin/amis/${ami.id}/lettre/validation`, { revision });
+  return revision;
+}
+
+/** Le lecteur de la fenêtre, et la voix au même instant. */
+const releverVideo = (page: Page) =>
+  page.evaluate(() => {
+    const { currentTime, paused, ended, muted, volume, className, videoWidth } =
+      document.querySelector<HTMLVideoElement>(".vitre video")!;
+    const audio = document.querySelector("audio")!;
+    return {
+      ...{ instant: currentTime, enPause: paused, finie: ended, muette: muted || volume < 1 },
+      ...{ montree: className === "montree", largeur: videoWidth, voix: audio.currentTime, voixEnPause: audio.paused },
+    };
+  });
+
+/** Attend que la vidéo se joue à l'écran, au moins jusqu'à cet instant. */
+const attendreVideo = (page: Page, instant = 0) =>
+  page.waitForFunction(
+    (voulu) => {
+      const lecteur = document.querySelector<HTMLVideoElement>(".vitre video.montree");
+      return lecteur && !lecteur.paused && lecteur.currentTime > voulu;
+    },
+    instant,
+    { polling: 20 },
+  );
+
+/** Ce qui est au premier plan de la fenêtre, une fois les fondus finis. */
+const souvenirVu = (page: Page) =>
+  page.evaluate(async () => {
+    const cadre = document.querySelector(".vitre")!.getBoundingClientRect();
+    const transitions = document.getAnimations().filter((a) => a instanceof CSSTransition);
+    await Promise.all(transitions.map((a) => a.finished.catch(() => {})));
+    const vue = document.elementsFromPoint(cadre.x + cadre.width / 2, cadre.y + cadre.height / 2);
+    const souvenir = vue.find((e) => e.matches("img, video, canvas") && getComputedStyle(e).opacity === "1");
+    if (!(souvenir instanceof HTMLCanvasElement)) return souvenir?.localName ?? null;
+    const { width, height } = souvenir;
+    const [, , , opacite] = souvenir.getContext("2d")!.getImageData(width / 2, height / 2, 1, 1).data;
+    return opacite === 255 ? "derniere image" : "vide";
+  });
+
+test("une vidéo se joue avec son son à la fin de son mot, la voix arrêtée ; puis la voix reprend au mot suivant", async () => {
+  await ancrer("ri");
+  await filmer([["pluie", 3]], 3);
+  const page = await ouvrirLien(TELEPHONE, noterVoix);
+  await bouton(page, "Ouvrir ma lettre").click();
+  await attendreInstant(page, finDe("ri") + 0.1);
+  const hauteurPhoto = (await page.locator(".vitre").boundingBox())!.height;
+  await attendreVideo(page);
+  for (let i = 0; i < 5; i++) {
+    const { muette, voix, voixEnPause, largeur } = await releverVideo(page);
+    expect({ muette, voixEnPause, largeur }).toEqual({ muette: false, voixEnPause: true, largeur: 320 });
+    expect(voix).toBeCloseTo(finDe("pluie"), 1);
+    expect((await relever(page)).mots).toEqual(jusquA("pluie"));
+    await page.waitForTimeout(200);
+  }
+  expect(await souvenirVu(page)).toBe("video");
+  expect((await page.locator(".vitre").boundingBox())!.height).toBeGreaterThan(hauteurPhoto);
+
+  await attendreInstant(page, finDe("pluie") + 0.3);
+  await verifierCalage(page);
+  expect(await souvenirVu(page)).toBe("derniere image");
+});
+
+test("la dernière image d'une vidéo reste jusqu'au souvenir suivant, image ou vidéo, jouée par le même lecteur", async () => {
+  await ancrer("Sète");
+  await filmer([["Camille,", 1], ["ri", 1]], 3);
+  const page = await ouvrirLien();
+  await page.evaluate(() => Object.assign(document.querySelector(".vitre video")!, { temoin: true }));
+  await bouton(page, "Ouvrir ma lettre").click();
+  await attendreVideo(page);
+  await attendreInstant(page, finDe("Camille,") + 0.3);
+  expect(await souvenirVu(page)).toBe("derniere image");
+  await attendreInstant(page, TEXTE.indexOf("ri") / 10 - 0.5);
+  expect(await souvenirVu(page)).toBe("derniere image");
+  await attendreVideo(page);
+  expect(await page.evaluate(() => "temoin" in document.querySelector(".vitre video")!)).toBe(true);
+  await attendreInstant(page, finDe("ri") + 0.3);
+  expect(await souvenirVu(page)).toBe("derniere image");
+  await attendreInstant(page, TEXTE.indexOf("Sète") / 10 + 0.1);
+  expect(await souvenirVu(page)).toBe("img");
+  await verifierCalage(page);
+
+  // À la seconde écoute, la dernière image ne se montre pas avant sa vidéo.
+  await placer(page, TEXTE.length / 10 - 0.3);
+  await bouton(page, "Revoir depuis le début").click();
+  await attendreInstant(page, 0.7);
+  expect(await souvenirVu(page)).toBe(null);
+  await attendreVideo(page);
+});
+
+test("une pause sur le mot d'une vidéo commence à la fin de la vidéo", async () => {
+  const revision = await filmer([["Camille,", 1]]);
+  await poserPauses([["Camille,", 2]], revision);
+  const page = await ouvrirLien(TELEPHONE, (page) =>
+    page.addInitScript(() => {
+      const quand: Record<string, number> = {};
+      Object.assign(window, { quand });
+      document.addEventListener("ended", () => (quand.fin ??= performance.now()), true);
+      document.addEventListener(
+        "play",
+        ({ target }) => target instanceof HTMLAudioElement && (quand.voix = performance.now()),
+        true,
+      );
+    }),
+  );
+  await bouton(page, "Ouvrir ma lettre").click();
+  await attendreVideo(page);
+  await page.waitForFunction(() => "fin" in (window as unknown as { quand: object }).quand);
+  await verifierSilence(page, "Camille,", 1000);
+  expect(await souvenirVu(page)).toBe("derniere image");
+  await attendreInstant(page, finDe("Camille,") + 0.3);
+  const silence = await page.evaluate(() => {
+    const { quand } = window as unknown as { quand: { fin: number; voix: number } };
+    return (quand.voix - quand.fin) / 1000;
+  });
+  expect(silence).toBeGreaterThanOrEqual(1.95);
+  expect(silence).toBeLessThan(2.7);
+  await verifierCalage(page);
+});
+
+test("le bouton pause arrête la vidéo, qui reprend au même instant ; rien ne permet de la passer", async () => {
+  await filmer([["Camille,", 2]]);
+  const page = await ouvrirLien();
+  await bouton(page, "Ouvrir ma lettre").click();
+  await attendreVideo(page, 0.5);
+  expect(await page.getByRole("button").count()).toBe(1);
+  expect(await page.locator(".vitre video").getAttribute("controls")).toBeNull();
+  await bouton(page, "Mettre en pause").click();
+  await bouton(page, "Reprendre").waitFor();
+  const arret = await releverVideo(page);
+  expect(arret).toMatchObject({ enPause: true, voixEnPause: true, montree: true });
+  await page.waitForTimeout(2000); // plus que ce qu'il restait de la vidéo
+  expect(await releverVideo(page)).toEqual(arret);
+  expect((await relever(page)).mots).toEqual(jusquA("Camille,"));
+
+  await bouton(page, "Reprendre").click();
+  await attendreVideo(page, arret.instant);
+  expect((await releverVideo(page)).instant).toBeLessThan(arret.instant + 0.5);
+  await attendreInstant(page, finDe("Camille,") + 0.3);
+  await verifierCalage(page);
+});
+
+test("après un appel ou un changement d'application pendant une vidéo, le texte reste calé", async () => {
+  await filmer([["Camille,", 2]]);
+  const page = await ouvrirLien(TELEPHONE, (page) =>
+    page.addInitScript(() => {
+      const dessiner = window.requestAnimationFrame.bind(window);
+      let gele = false;
+      window.requestAnimationFrame = (dessin) => (gele ? 0 : dessiner(dessin));
+      window.addEventListener("test:depart", () => (gele = true));
+    }),
+  );
+  await bouton(page, "Ouvrir ma lettre").click();
+  await attendreVideo(page, 0.3);
+  // Un appel : le téléphone met la vidéo en pause sans passer par la page.
+  await page.evaluate(() => document.querySelector<HTMLVideoElement>(".vitre video")!.pause());
+  await bouton(page, "Reprendre").waitFor();
+  expect((await relever(page)).mots).toEqual(jusquA("Camille,"));
+  await bouton(page, "Reprendre").click();
+  await attendreVideo(page, 0.5);
+
+  await page.evaluate(() => window.dispatchEvent(new Event("test:depart")));
+  await attendreInstant(page, finDe("Camille,") + 0.8);
+  await verifierCalage(page, 0.6); // sans dessin, la page se relit quatre fois par seconde
+  await page.evaluate(() => document.querySelector("audio")!.pause());
+  await bouton(page, "Reprendre").click();
+  await attendreInstant(page, finDe("Camille,") + 1.5);
+  await verifierCalage(page, 0.6);
+});
+
+test("aller plus loin dans la voix quitte la vidéo, revenir en arrière la rejoue depuis son début", async () => {
+  await filmer([["Camille,", 3]]);
+  const page = await ouvrirLien();
+  await bouton(page, "Ouvrir ma lettre").click();
+  await attendreVideo(page, 1);
+  await placer(page, 4);
+  await attendreInstant(page, 4.3);
+  await verifierCalage(page);
+  expect(await releverVideo(page)).toMatchObject({ enPause: true, montree: false });
+  await placer(page, 1);
+  await attendreVideo(page);
+  expect((await releverVideo(page)).instant).toBeLessThan(1);
+  await attendreInstant(page, finDe("Camille,") + 0.3);
+  await verifierCalage(page);
+});
+
+test("une vidéo qui n'arrive pas n'empêche pas d'écouter la lettre", async () => {
+  await filmer([["Camille,", 1]]);
+  const page = await ouvrirLien(TELEPHONE, (page) => page.route("**/videos/*", (route) => route.abort()));
+  await bouton(page, "Ouvrir ma lettre").click();
+  await attendreInstant(page, finDe("Camille,") + 0.5);
+  expect(await souvenirVu(page)).toBe(null);
+  await verifierCalage(page);
+});
+
+test("dans le texte complet, chaque vidéo est à sa place et se lit d'un toucher", async () => {
+  await ancrer("ri");
+  await filmer([["Camille,", 1], ["Noël", 1]], 3);
+  const page = await ouvrirLien(TELEPHONE, (page) => page.route("**/voix?*", (route) => route.abort()));
+  await bouton(page, "Ouvrir ma lettre").click();
+  await bouton(page, "Lire le texte").click();
+  const suite = await page.getByRole("article").evaluate((article) =>
+    [...article.childNodes].flatMap((noeud) =>
+      noeud instanceof Element ? [noeud.localName] : (noeud.textContent!.match(/Camille|pluie|Noël/g) ?? []),
+    ),
+  );
+  expect(suite).toEqual(["Camille", "video", "pluie", "img", "Noël", "video"]);
+  const videos = page.locator("article video");
+  const enLecture = () =>
+    videos.evaluateAll((videos) => (videos as HTMLVideoElement[]).map(({ paused, currentTime }) => !paused || currentTime > 0.5));
+  expect(await videos.evaluateAll((videos) => (videos as HTMLVideoElement[]).every(({ controls }) => controls))).toBe(true);
+  expect(await enLecture()).toEqual([false, false]);
+  await videos.last().click();
+  await expect.poll(enLecture).toEqual([false, true]);
+  expect(await texteComplet(page)).toEqual(MOTS.map(({ texte }) => texte));
+});
+
+test("la vidéo tient à l'écran avec le texte, sur petit téléphone, couché ou debout", async () => {
+  await filmer([["Sète.", 3]]);
+  for (const [width, height] of [
+    [320, 568],
+    [568, 320],
+  ]) {
+    const page = await ouvrirLien({ viewport: { width, height } });
+    await bouton(page, "Ouvrir ma lettre").click();
+    await attendreInstant(page, 0.1);
+    await placer(page, TEXTE.indexOf("Sète.") / 10);
+    await attendreVideo(page);
+    expect(await souvenirVu(page)).toBe("video");
+    for (const cadre of [
+      await page.locator(".vitre").boundingBox(),
+      await page.locator("article span.dit").last().boundingBox(),
+      await bouton(page, "Mettre en pause").boundingBox(),
+    ]) {
+      expect(cadre!.x).toBeGreaterThanOrEqual(0);
+      expect(cadre!.x + cadre!.width).toBeLessThanOrEqual(width);
+      expect(cadre!.y).toBeGreaterThanOrEqual(0);
+      expect(cadre!.y + cadre!.height).toBeLessThanOrEqual(height);
+    }
+    // Le dernier mot dit n'est pas passé sous le bord de la feuille quand la fenêtre a grandi.
+    const [mot, feuille] = [
+      (await page.locator("article span.dit").last().boundingBox())!,
+      (await page.getByRole("article").boundingBox())!,
+    ];
+    expect(mot.y).toBeGreaterThanOrEqual(feuille.y);
+    expect(mot.y + mot.height).toBeLessThanOrEqual(feuille.y + feuille.height);
+  }
+});
+
+test("l'aperçu de l'administrateur joue les vidéos comme la page de l'ami", async () => {
+  await filmer([["Camille,", 1]]);
+  const page = await ouvrirAdministration(`/admin/amis/${ami.id}/apercu`);
+  await bouton(page, "Ouvrir ma lettre").click();
+  await attendreVideo(page);
+  expect(await releverVideo(page)).toMatchObject({ muette: false, voixEnPause: true });
+  await attendreInstant(page, finDe("Camille,") + 0.3);
+  await verifierCalage(page);
+  expect(await souvenirVu(page)).toBe("derniere image");
 });
 
 test("l'administrateur touche un mot pour y poser une pause, la voit dans l'aperçu, puis la change et la retire", async () => {

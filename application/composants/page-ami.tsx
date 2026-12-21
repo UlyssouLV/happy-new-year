@@ -3,18 +3,37 @@ import "./page-ami.css";
 
 export const TITRE = "Une lettre pour toi";
 
+/** Une image ou une vidéo ancrée, et l'adresse où la lire. */
+export type Souvenir = { genre: "image" | "video"; fichier: string; position: number; source: string };
+
 type Props = {
   moment?: "lecture" | "fin";
-  /** Les images qui peuvent prendre la place de la nuit, dans l'ordre, et celle qu'on voit. */
-  vue?: { images: { fichier: string; source: string }[]; montree?: string };
+  /**
+   * Les souvenirs qui peuvent prendre la place de la nuit, dans l'ordre, et celui qu'on voit. Une vidéo est dans le
+   * lecteur tant qu'elle se joue (`projetee`), puis sur sa toile, qui garde sa dernière image.
+   */
+  vue?: {
+    souvenirs: Souvenir[];
+    montre?: string;
+    projetee: boolean;
+    toile: (fichier: string, toile: HTMLCanvasElement | null) => void;
+  };
+  /** Le lecteur vidéo : le même du premier toucher à la fin, sans quoi le téléphone lui refuserait le son. */
+  lecteur?: React.ReactNode;
   children: React.ReactNode;
 };
 
 /** Le cadre commun à tous les moments de l'ami : la fenêtre sur la nuit, puis la feuille de papier clair. */
-export function PageAmi({ moment, vue, children }: Props) {
+export function PageAmi({ moment, vue, lecteur, children }: Props) {
+  const montre = vue?.souvenirs.find(({ fichier }) => fichier === vue.montre);
   return (
-    <main className="page-ami" data-moment={moment} data-illustree={vue?.images.length ? "" : undefined}>
-      <Fenetre {...vue} />
+    <main
+      className="page-ami"
+      data-moment={moment}
+      data-illustree={vue?.souvenirs.length ? "" : undefined}
+      data-video={montre?.genre === "video" ? "" : undefined}
+    >
+      <Fenetre vue={vue} lecteur={lecteur} />
       {children}
     </main>
   );
@@ -49,10 +68,10 @@ const sapin = (x: number, pied: number, taille: number) =>
     })
     .join("");
 
-function Fenetre({ images = [], montree }: Partial<NonNullable<Props["vue"]>>) {
+function Fenetre({ vue, lecteur }: Pick<Props, "vue" | "lecteur">) {
   return (
     <div className="fenetre">
-      <div className="vitre" data-image={montree && ""}>
+      <div className="vitre" data-image={vue?.montre && ""}>
         <svg aria-hidden="true" viewBox="0 0 400 400" preserveAspectRatio="xMidYMax slice">
           <defs>
             <linearGradient id="nuit" x2="0" y2="1">
@@ -74,14 +93,16 @@ function Fenetre({ images = [], montree }: Partial<NonNullable<Props["vue"]>>) {
             ))}
           </g>
         </svg>
-        {images.map(({ fichier, source }) => (
-          <Photo
-            key={fichier}
-            source={source}
-            aria-hidden={fichier !== montree}
-            className={fichier === montree ? "montree" : undefined}
-          />
-        ))}
+        {lecteur}
+        {vue?.souvenirs.map(({ genre, fichier, source }) => {
+          const montre = fichier === vue.montre && !vue.projetee;
+          const etat = { "aria-hidden": !montre, className: montre ? "montree" : undefined };
+          return genre === "image" ? (
+            <Photo key={fichier} source={source} {...etat} />
+          ) : (
+            <canvas key={fichier} ref={(toile) => vue.toile(fichier, toile)} {...etat} />
+          );
+        })}
       </div>
     </div>
   );

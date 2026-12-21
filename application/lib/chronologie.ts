@@ -1,4 +1,4 @@
-import type { PausePlacee } from "./lettres";
+import type { PausePlacee, VideoPlacee } from "./lettres";
 import type { Mot } from "./mots";
 
 /** Les durées permises pour une pause, en secondes. */
@@ -6,25 +6,24 @@ export const DUREE_MINIMALE = 0.5;
 export const DUREE_MAXIMALE = 300;
 export const PAS_DUREE = 0.5;
 
-/** Un silence : l'instant de la voix où elle se tait, et sa place dans la chronologie. Tout est en secondes. */
-export type Silence = { voix: number; debut: number; fin: number };
+/**
+ * Un arrêt de la voix, à l'instant `voix` du son, une fois `rang` mots dits : le temps d'un silence de `duree` secondes,
+ * ou d'une vidéo, dont seule la lecture dit quand elle finit.
+ */
+export type Arret = { voix: number; rang: number } & ({ duree: number; video?: undefined } | { video: string });
 
-/** La suite voix, pause, voix… : l'heure de chaque mot et de chaque silence depuis le début de la lettre. */
-export type Chronologie = { mots: { position: number; debut: number }[]; silences: Silence[] };
+/** La suite voix, pause ou vidéo, voix… : l'heure de chaque mot dans le son, et chaque arrêt dans l'ordre. */
+export type Chronologie = { mots: Mot[]; arrets: Arret[] };
 
-/** Place les pauses entre les mots. Le mot qui suit une pause n'arrive qu'après elle, même si la voix les enchaîne. */
-export function etablirChronologie(mots: Mot[], pauses: PausePlacee[]): Chronologie {
-  const durees = new Map(pauses.map(({ position, duree }) => [position, duree]));
-  const silences: Silence[] = [];
-  let retard = 0;
-  const places = mots.map(({ position, debut, fin }) => {
-    const place = { position, debut: debut + retard };
-    const duree = durees.get(position);
-    if (duree) {
-      silences.push({ voix: fin, debut: fin + retard, fin: fin + retard + duree });
-      retard += duree;
-    }
-    return place;
+/** Place les arrêts entre les mots. Sur un même mot, la pause vient après la vidéo. */
+export function etablirChronologie(mots: Mot[], pauses: PausePlacee[], videos: VideoPlacee[]): Chronologie {
+  const arrets = mots.flatMap(({ position, fin }, index): Arret[] => {
+    const ici = { voix: fin, rang: index + 1 };
+    const surCeMot = (ancre: { position: number }) => ancre.position === position;
+    return [
+      ...videos.filter(surCeMot).map(({ fichier }) => ({ ...ici, video: fichier })),
+      ...pauses.filter(surCeMot).map(({ duree }) => ({ ...ici, duree })),
+    ];
   });
-  return { mots: places, silences };
+  return { mots, arrets };
 }

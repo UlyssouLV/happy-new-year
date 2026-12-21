@@ -15,16 +15,16 @@ const temporaire = <T>(faire: (dossier: string) => T): T => {
   }
 };
 
-/** Une vidéo inventée d'une seconde, avec un son et un lieu de tournage. `codec` : les options de ffmpeg pour l'image. */
+/** Une vidéo inventée, d'une seconde par défaut, avec un son et un lieu de tournage. `codec` : les options de ffmpeg pour l'image. */
 export const video = (
   extension = "mov",
-  { largeur = 320, hauteur = 240, codec = ["-c:v", "mpeg4"], son = ["-c:a", "aac"], images = 15 } = {},
+  { largeur = 320, hauteur = 240, codec = ["-c:v", "mpeg4"], son = ["-c:a", "aac"], images = 15, duree = 1 } = {},
 ) =>
   temporaire<Buffer>((dossier) => {
     const fichier = path.join(dossier, `video.${extension}`);
     execFileSync("ffmpeg", [
-      ...["-v", "error", "-f", "lavfi", "-i", `testsrc2=size=${largeur}x${hauteur}:rate=${images}:duration=1`],
-      ...["-f", "lavfi", "-i", "sine=duration=1", ...codec, ...son],
+      ...["-v", "error", "-f", "lavfi", "-i", `testsrc2=size=${largeur}x${hauteur}:rate=${images}:duration=${duree}`],
+      ...["-f", "lavfi", "-i", `sine=duration=${duree}`, ...codec, ...son],
       ...["-metadata", `location=${LIEU}`, "-metadata", `comment=${LIEU}`, fichier],
     ]);
     return readFileSync(fichier);
